@@ -475,6 +475,93 @@ class TestAgentHub(unittest.TestCase):
         self.assertIn("def open_in_browser", model_txt)
         self.assertIn("def is_wsl", model_txt)
 
+    def test_init_creates_hub_gitignore_and_avoids_pycache_leak(self) -> None:
+        repo = self.tmp / "py-repo"
+        repo.mkdir()
+        _git(repo, "init", "-b", "main")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "config", "user.name", "Tester")
+        (repo / "src" / "alpha").mkdir(parents=True)
+        (repo / "src" / "alpha" / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "init")
+
+        init_args = [
+            "--target", str(repo),
+            "--project", "py-proj",
+            "--modules", "alpha,beta",
+            "--stack", "python",
+            "--install-hook",
+            "--module-me", "alpha",
+        ]
+        res = _run_py(SCRIPTS_DIR / "init_hub.py", init_args)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        hub_gi = repo / "agent_hub" / ".gitignore"
+        root_gi = repo / ".gitignore"
+        self.assertTrue(hub_gi.is_file())
+        self.assertIn("__pycache__/", hub_gi.read_text(encoding="utf-8"))
+        self.assertTrue(root_gi.is_file())
+        self.assertIn("__pycache__/", root_gi.read_text(encoding="utf-8"))
+        self.assertFalse((repo / "agent_hub" / "scripts" / "__pycache__").exists())
+
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "bootstrap hub")
+
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        st = _run_py(hub_py, ["status", "--hub", "agent_hub"], cwd=repo)
+        self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+        wt = _run_py(hub_py, ["check", "--hub", "agent_hub", "--working-tree"], cwd=repo)
+        self.assertEqual(wt.returncode, 0, wt.stdout + wt.stderr)
+        self.assertIn("(0 entries)", wt.stdout)
+
+        porcelain = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(porcelain, "")
+
+        # Re-running init --force must not duplicate the root .gitignore marker block
+        res2 = _run_py(SCRIPTS_DIR / "init_hub.py", init_args + ["--force"])
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        self.assertEqual(root_gi.read_text(encoding="utf-8").count("# <!-- agent-hub-python-ignore -->"), 1)
+
+    def test_digest_sequential_section_numbering_and_closed_crs(self) -> None:
+        import re
+
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+
+        def _headings(md_text: str) -> list[str]:
+            return [line for line in md_text.splitlines() if re.match(r"^## \d+\. ", line)]
+
+        # Fresh repo: no closed CRs, no shims -> 1..4 strictly sequential
+        for lang in ("en", "zh"):
+            out = self.tmp / f"fresh_{lang}.md"
+            r = _run_py(hub_py, ["digest", "--hub", "agent_hub", "--lang", lang, "--out", str(out)], cwd=repo)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            hs = _headings(out.read_text(encoding="utf-8"))
+            self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4"])
+
+        # Resolve one CR -> closed CR section appears, strictly 1..5
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Add retry", "--id", "CR-CLOSED-01"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-CLOSED-01", "--status", "IMPLEMENTING"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-CLOSED-01", "--status", "RESOLVED", "--commit", "abc12345"], cwd=repo)
+
+        for lang, expected_title in (("en", "Recent Closed CRs"), ("zh", "近期已关闭 CR")):
+            out = self.tmp / f"closed_{lang}.md"
+            r = _run_py(hub_py, ["digest", "--hub", "agent_hub", "--lang", lang, "--out", str(out)], cwd=repo)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            txt = out.read_text(encoding="utf-8")
+            hs = _headings(txt)
+            self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4", "## 5"])
+            self.assertIn(expected_title, txt)
+            self.assertIn("CR-CLOSED-01", txt)
+            self.assertIn("abc12345", txt)
+
+        # Register temporary shim -> strictly 1..6
+        bs = _run_py(hub_py, ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--add-shim", "CR-CLOSED-01=src/alpha/shim.h"], cwd=repo)
+        self.assertEqual(bs.returncode, 0, bs.stderr)
+        dig = (repo / "agent_hub" / "board" / "DIGEST.md").read_text(encoding="utf-8")
+        hs = _headings(dig)
+        self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4", "## 5", "## 6"])
+
 
 if __name__ == "__main__":
     unittest.main()

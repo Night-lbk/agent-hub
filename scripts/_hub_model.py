@@ -273,6 +273,14 @@ class HubSnapshot:
         )
 
     @property
+    def closed_crs(self) -> List[CrRecord]:
+        return sorted(
+            [cr for cr in self.crs if cr.status in {"RESOLVED", "REJECTED"}],
+            key=lambda x: (x.updated_at, x.id),
+            reverse=True,
+        )
+
+    @property
     def cleanup_due_shims(self) -> List[ShimStatus]:
         return [s for s in self.shims if s.cleanup_due]
 
