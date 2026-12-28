@@ -14,7 +14,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from _hub_model import CrRecord, load_hub_snapshot, resolve_hub_dir  # noqa: E402
+from _hub_model import CrRecord, load_hub_snapshot, open_in_browser, resolve_hub_dir, to_windows_path  # noqa: E402
 
 _LABELS: Dict[str, Dict[str, str]] = {
     "en": {
@@ -301,6 +301,7 @@ def main() -> int:
     parser.add_argument("--hub", help="Path to agent_hub directory (auto-discovered if omitted)")
     parser.add_argument("--out", help="Output HTML path (default: <hub>/board/DASHBOARD.html)")
     parser.add_argument("--lang", choices=["en", "zh"], help="Output language override (defaults to OWNERSHIP.yaml)")
+    parser.add_argument("--open", action="store_true", help="Auto-open dashboard in browser (WSL/Windows/macOS/Linux)")
     args = parser.parse_args()
 
     try:
@@ -313,6 +314,12 @@ def main() -> int:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
     print(f"[OK] Generated dashboard {out_path}")
+    win_path = to_windows_path(out_path)
+    if win_path and win_path != str(out_path):
+        print(f"[TIP] Windows path: {win_path}")
+    if args.open:
+        ok, msg = open_in_browser(out_path)
+        print(f"[{'OK' if ok else 'INFO'}] {msg}")
     return 0
 
 

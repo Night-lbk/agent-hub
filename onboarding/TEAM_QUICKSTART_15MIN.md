@@ -42,7 +42,7 @@ python3 agent_hub/scripts/hub.py doctor --hub agent_hub --repo .
 
 > **AI Agent / CI 机器消费模式：** `status`、`cr list`、`check`、`doctor` 均支持追加 `--json` 输出结构化 JSON。
 
-> **给领导 / 会前汇报看全局：** 跑 `python3 agent_hub/scripts/hub.py dashboard --hub agent_hub`，直接双击打开 `agent_hub/board/DASHBOARD.html`（完全离线，无需服务器）。
+> **给领导 / 会前汇报看全局：** 跑 `python3 agent_hub/scripts/hub.py dashboard --open`（自动兼容 WSL / Windows / macOS / Linux 弹出浏览器打开交互式离线看板）。
 
 ---
 

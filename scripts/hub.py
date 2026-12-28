@@ -18,7 +18,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from _hub_model import HUB_VERSION, load_hub_snapshot, resolve_hub_dir, style  # noqa: E402
+from _hub_model import HUB_VERSION, load_hub_snapshot, open_in_browser, resolve_hub_dir, style, to_windows_path  # noqa: E402
 from _hub_parser import (  # noqa: E402
     CR_ALLOWED_TRANSITIONS,
     HubParseError,
@@ -486,6 +486,10 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    # Forward `hub.py init ...` verbatim so flags like --interactive / --target work without `--`
+    if len(sys.argv) >= 2 and sys.argv[1] == "init":
+        return subprocess.run([sys.executable, str(SCRIPT_DIR / "init_hub.py")] + sys.argv[2:]).returncode
+
     parser = argparse.ArgumentParser(prog="hub.py", description="Unified Agent Hub CLI.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -587,6 +591,11 @@ def main() -> int:
     p_dash.add_argument("--hub", help="Auto-discovered if omitted")
     p_dash.add_argument("--out")
     p_dash.add_argument("--lang", choices=["en", "zh"])
+    p_dash.add_argument("--open", action="store_true", help="Auto-open dashboard in browser (WSL/Windows/macOS/Linux)")
+
+    p_demo = sub.add_parser("demo", help="Run a 30-second real Git live workflow demo")
+    p_demo.add_argument("--keep", action="store_true", help="Keep temporary demo workspace")
+    p_demo.add_argument("--open", action="store_true", help="Keep demo workspace and auto-open DASHBOARD.html")
 
     args = parser.parse_args()
     if args.command == "version":
@@ -624,10 +633,23 @@ def main() -> int:
         try:
             out_path = generate_dashboard(resolve_hub_dir(args.hub), Path(args.out) if args.out else None, args.lang)
             print(f"[OK] Generated dashboard {out_path}")
+            win_path = to_windows_path(out_path)
+            if win_path and win_path != str(out_path):
+                print(f"[TIP] Windows path: {win_path}")
+            if args.open:
+                ok, msg = open_in_browser(out_path)
+                print(f"[{'OK' if ok else 'INFO'}] {msg}")
             return 0
         except RuntimeError as exc:
             print(f"[ERROR] {exc}", file=sys.stderr)
             return 2
+    if args.command == "demo":
+        dargs = []
+        if args.keep:
+            dargs.append("--keep")
+        if args.open:
+            dargs.append("--open")
+        return subprocess.run([sys.executable, str(SCRIPT_DIR / "run_demo.py")] + dargs).returncode
     return 2
 
 

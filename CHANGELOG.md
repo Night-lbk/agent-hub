@@ -2,6 +2,14 @@
 
 All notable changes to Agent Hub are documented in this file.
 
+## [1.2.0] - 2026-12-28
+
+### Added
+- **Cross-platform browser auto-open (`--open`)** in `hub.py dashboard --open`, `hub.py demo --open`, `generate_dashboard.py --open`, and `run_demo.py --open`: automatically detects **WSL** (`wslpath -w` + Windows browser), **Windows** (`os.startfile`), **macOS** (`open`), and **Linux desktop** (`xdg-open`), with graceful headless fallback.
+- **Interactive setup wizard** (`hub.py init --interactive`, or `init` with no flags) so new users can configure a repo in seconds without memorizing flags.
+- **Unified `hub.py demo` subcommand** and native Windows launcher **`agent-hub.cmd`**.
+- Simplified beginner-friendly 3-step explanation across `README.md`, `README.zh-CN.md`, `docs/QUICKSTART.md`, and `onboarding/`.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

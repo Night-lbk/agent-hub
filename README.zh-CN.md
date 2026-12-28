@@ -21,22 +21,47 @@
 
 ---
 
-## 2. 60 秒直接体验
+## 2. 三步看懂怎么用
 
-```bash
-git clone https://github.com/Night-lbk/agent-hub.git
-# 国内网络镜像（GitCode）：
-# git clone https://gitcode.com/gcw_37kVsS6X/agent-hub.git
-
-cd agent-hub
-python3 scripts/run_demo.py --keep   # 在临时真实 Git 仓自动走完 6 步闭环并生成交互式看板
-```
-
-演示结束后直接用浏览器打开终端打印的 `DASHBOARD.html`（支持**亮/暗色主题切换**与**关键字实时搜索筛选**，完全离线可用）。
+1. **先画边界**：在 `OWNERSHIP.yaml` 里写清哪个目录归哪个模块（以及对应哪个 AI Agent）。
+2. **一页同步**：每个人开工前，让 AI 只读约 30 行的 `board/DIGEST.md`，不用通读全仓和翻群聊。
+3. **发单不越界**：需要改别人模块的代码时，跑一条 `hub.py cr new` 发变更单，**绝不让 AI 顺手改别人代码**。
 
 ---
 
-## 3. 一条命令接入你的项目
+## 3. 60 秒直接体验（自动弹出浏览器）
+
+```bash
+git clone https://github.com/Night-lbk/agent-hub.git
+# 国内镜像（GitCode）：
+# git clone https://gitcode.com/gcw_37kVsS6X/agent-hub.git
+
+cd agent-hub
+
+# WSL / macOS / Linux 一键演示并自动打开交互看板
+python3 scripts/hub.py demo --open
+
+# Windows PowerShell / CMD 一键演示并自动打开交互看板
+.\agent-hub.cmd demo --open
+```
+
+> **自动兼容多平台弹出浏览器（`--open`）：**
+> - **WSL**：自动调用 `wslpath -w` 转成 Windows 路径并直接拉起 Windows 默认浏览器（同时打印备用路径）。
+> - **原生 Windows**：自动调用 `os.startfile`。
+> - **macOS / Linux 桌面**：自动调用 `open` / `xdg-open`。
+> - **无头 SSH 终端**：不会报错，自动给出 `python3 -m http.server 8765 -d ...` 提示。
+
+---
+
+## 4. 一条命令接入你的项目（支持交互式向导）
+
+懒得记参数？直接用交互式问答向导（回车即选默认值）：
+
+```bash
+python3 /path/to/agent-hub/scripts/hub.py init --interactive
+```
+
+或者用命令行一次性初始化：
 
 ```bash
 python3 /path/to/agent-hub/scripts/hub.py init \
@@ -65,8 +90,10 @@ python3 /path/to/agent-hub/scripts/hub.py init \
 
 ---
 
-## 4. v1.1.0 核心能力亮点
+## 5. v1.2.0 核心能力亮点
 
+- **跨平台一键弹出看板（`--open`）**：`hub.py demo --open` 与 `hub.py dashboard --open` 自动兼容 WSL / Windows / macOS / Linux，并新增 Windows 原生 `agent-hub.cmd`。
+- **交互式初始化向导**：`hub.py init --interactive` 通过问答零门槛生成配置、IDE 规则、Git Hook 与 CI。
 - **NUL 安全 Git 解析**：`--working-tree`、`--staged`、`--git-base` 全面采用 `-z` 分隔，彻底支持含空格、引号及中文的文件路径。
 - **双语原生支持（`--lang en|zh`）**：`DIGEST.md` 与 `DASHBOARD.html` 按 `OWNERSHIP.yaml` 的 `language` 字段自动切换中/英文（默认英文，面向更广开源用户）。
 - **交互式离线看板**：单文件 HTML 内置亮/暗主题切换与实时搜索筛选框（零外部 CDN）。

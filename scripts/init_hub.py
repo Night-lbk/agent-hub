@@ -179,11 +179,25 @@ def _install_git_hook(target_root: Path, hub_name: str) -> bool:
     return True
 
 
+def _prompt(label: str, default: str) -> str:
+    raw = input(f"{label} [{default}]: ").strip()
+    return raw if raw else default
+
+
+def _prompt_yn(label: str, default: bool = True) -> bool:
+    hint = "Y/n" if default else "y/N"
+    raw = input(f"{label} [{hint}]: ").strip().lower()
+    if not raw:
+        return default
+    return raw in {"y", "yes", "1", "true"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bootstrap agent_hub/ in a target repository.")
-    parser.add_argument("--target", required=True, help="Target repository root directory")
-    parser.add_argument("--project", required=True, help="Project name")
-    parser.add_argument("--modules", required=True, help="Comma-separated module names (e.g. frontend,backend,worker)")
+    parser.add_argument("--interactive", action="store_true", help="Launch friendly step-by-step setup wizard")
+    parser.add_argument("--target", help="Target repository root directory")
+    parser.add_argument("--project", help="Project name")
+    parser.add_argument("--modules", help="Comma-separated module names (e.g. frontend,backend,worker)")
     parser.add_argument("--hub-name", default="agent_hub", help="Subdirectory name (default: agent_hub)")
     parser.add_argument("--stack", choices=sorted(STACK_PRESETS.keys()), default="generic", help="Tech-stack path preset")
     parser.add_argument("--lang", choices=["en", "zh"], default="en", help="Default language for DIGEST/DASHBOARD")
@@ -193,6 +207,29 @@ def main() -> int:
     parser.add_argument("--install-ci", choices=["github", "gitlab", "both"], help="Generate CI gate workflow files")
     parser.add_argument("--module-me", help="Set local git config agent.module to your module name")
     args = parser.parse_args()
+
+    if args.interactive or (not args.target and not args.project and not args.modules):
+        print("=== Agent Hub Interactive Setup Wizard ===")
+        args.target = _prompt("Target repository path", args.target or ".")
+        default_proj = Path(args.target).resolve().name or "my-project"
+        args.project = _prompt("Project name", args.project or default_proj)
+        stack_in = _prompt("Tech stack (generic/web/python/go/cpp)", args.stack)
+        args.stack = stack_in if stack_in in STACK_PRESETS else "generic"
+        lang_in = _prompt("Dashboard/Digest language (en/zh)", args.lang)
+        args.lang = lang_in if lang_in in {"en", "zh"} else "en"
+        args.modules = _prompt("Modules (comma-separated)", args.modules or "frontend,backend")
+        mod_list = [m.strip() for m in args.modules.split(",") if m.strip()]
+        if mod_list:
+            me = _prompt("Your primary module (leave blank to skip)", args.module_me or mod_list[0])
+            args.module_me = me or None
+        args.install_ide_rules = _prompt_yn("Install AI IDE rules (Cursor/Claude/Copilot/AGENTS.md)?", True)
+        args.install_hook = _prompt_yn("Install git pre-push boundary check hook?", True)
+        ci_in = _prompt("Generate CI workflow? (none/github/gitlab/both)", "none").lower()
+        args.install_ci = ci_in if ci_in in {"github", "gitlab", "both"} else None
+
+    if not args.target or not args.project or not args.modules:
+        print("[ERROR] --target, --project, and --modules are required (or use --interactive).", file=sys.stderr)
+        return 2
 
     modules: List[str] = [m.strip() for m in args.modules.split(",") if m.strip()]
     if not modules:

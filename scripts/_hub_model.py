@@ -5,10 +5,14 @@
 from __future__ import annotations
 
 import os
+import platform
+import shutil
+import subprocess
 import sys
+import webbrowser
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from _hub_parser import (
     HubParseError,
@@ -21,8 +25,103 @@ from _hub_parser import (
     parse_semver,
 )
 
-HUB_VERSION = "1.1.0"
+HUB_VERSION = "1.2.0"
 PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+
+
+def is_wsl() -> bool:
+    """Detect whether Python is running inside Windows Subsystem for Linux (WSL)."""
+    if os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"):
+        return True
+    try:
+        rel = platform.release().lower()
+    except Exception:
+        return False
+    return "microsoft" in rel or "wsl" in rel
+
+
+def to_windows_path(path: Path) -> Optional[str]:
+    """Convert a path to a Windows path when running on Windows or WSL."""
+    resolved = str(path.resolve())
+    if os.name == "nt":
+        return resolved
+    if is_wsl() and shutil.which("wslpath"):
+        proc = subprocess.run(["wslpath", "-w", resolved], capture_output=True, text=True)
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+    return None
+
+
+def open_in_browser(path: Path) -> Tuple[bool, str]:
+    """Open a local HTML file in the system browser across WSL, Windows, macOS, and Linux."""
+    resolved = path.resolve()
+    if is_wsl():
+        win_path = to_windows_path(resolved)
+        if win_path:
+            if shutil.which("cmd.exe"):
+                try:
+                    proc = subprocess.run(["cmd.exe", "/c", "start", "", win_path], capture_output=True, text=True)
+                    if proc.returncode == 0:
+                        return True, f"Opened in Windows browser: {win_path}"
+                except OSError:
+                    pass
+            if shutil.which("powershell.exe"):
+                escaped = win_path.replace("'", "''")
+                try:
+                    proc = subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-Command", f"Start-Process '{escaped}'"],
+                        capture_output=True,
+                        text=True,
+                    )
+                    if proc.returncode == 0:
+                        return True, f"Opened in Windows browser: {win_path}"
+                except OSError:
+                    pass
+        return (
+            False,
+            f"WSL browser auto-open unavailable. Open manually: {win_path or resolved} "
+            f"or run: python3 -m http.server 8765 -d {resolved.parent}",
+        )
+
+    if os.name == "nt":
+        try:
+            os.startfile(str(resolved))  # type: ignore[attr-defined]
+            return True, f"Opened in default browser: {resolved}"
+        except Exception:
+            if webbrowser.open(resolved.as_uri()):
+                return True, f"Opened in browser: {resolved}"
+        return False, f"Could not auto-open browser. Open manually: {resolved}"
+
+    if sys.platform == "darwin":
+        if shutil.which("open"):
+            proc = subprocess.run(["open", str(resolved)], capture_output=True, text=True)
+            if proc.returncode == 0:
+                return True, f"Opened in macOS browser: {resolved}"
+        if webbrowser.open(resolved.as_uri()):
+            return True, f"Opened in browser: {resolved}"
+        return False, f"Could not auto-open browser. Open manually: {resolved}"
+
+    # Linux / POSIX
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        if shutil.which("xdg-open"):
+            try:
+                subprocess.Popen(
+                    ["xdg-open", str(resolved)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return True, f"Opened with xdg-open: {resolved}"
+            except OSError:
+                pass
+        if webbrowser.open(resolved.as_uri()):
+            return True, f"Opened in browser: {resolved}"
+
+    return (
+        False,
+        f"Headless environment detected. Serve via: python3 -m http.server 8765 -d {resolved.parent} "
+        f"and open http://localhost:8765/{resolved.name}",
+    )
 
 _ANSI = {
     "reset": "\033[0m",

@@ -42,9 +42,11 @@ python3 agent_hub/scripts/hub.py board sync \
 # 4. Before committing: verify no out-of-boundary or untracked edits exist
 python3 agent_hub/scripts/hub.py check --working-tree
 
-# 5. Open the interactive offline dashboard
-python3 agent_hub/scripts/hub.py dashboard
+# 5. Generate and auto-open the interactive offline dashboard (WSL/Windows/macOS/Linux)
+python3 agent_hub/scripts/hub.py dashboard --open
 ```
+
+Prefer guided setup? Run `python3 /path/to/agent-hub/scripts/hub.py init --interactive` instead of passing flags manually.
 
 ## 3. Machine-Readable Mode for AI Agents & CI
 

@@ -18,9 +18,9 @@
 ## 投屏演示命令（开会前 1 分钟测试一次）
 
 ```bash
-python3 /home/dev/work/JD/agent-hub/scripts/run_demo.py --keep
+python3 /home/dev/work/JD/agent-hub/scripts/hub.py demo --open
 ```
-执行完后，把终端打印的 `DASHBOARD.html` 路径拖进浏览器打开，即可直接投屏展示 KPI、模块漂移、CR 三栏看板与 `CLEANUP_DUE` 提醒！
+自动兼容 WSL / Windows / macOS / Linux，跑完即自动弹出浏览器展示 KPI、模块漂移、CR 三栏看板与 `CLEANUP_DUE` 提醒！
 
 ---
 

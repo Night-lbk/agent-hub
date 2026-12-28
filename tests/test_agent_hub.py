@@ -385,10 +385,95 @@ class TestAgentHub(unittest.TestCase):
         hub_py = SCRIPTS_DIR / "hub.py"
         ver = _run_py(hub_py, ["version"])
         self.assertEqual(ver.returncode, 0)
-        self.assertIn("1.1.0", ver.stdout)
+        self.assertIn("1.2.0", ver.stdout)
         for ex in ("fullstack-webapp", "distributed-rpc"):
             chk = _run_py(hub_py, ["check", "--hub", str(HUB_ROOT / "examples" / ex)])
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+    def test_open_in_browser_cross_platform(self) -> None:
+        from unittest import mock
+        import _hub_model
+
+        html_file = self.tmp / "DASHBOARD.html"
+        html_file.write_text("<html></html>", encoding="utf-8")
+
+        # WSL branch: wslpath -w + cmd.exe
+        with (
+            mock.patch.object(_hub_model, "is_wsl", return_value=True),
+            mock.patch.object(_hub_model, "to_windows_path", return_value=r"\\wsl.localhost\Ubuntu\tmp\DASHBOARD.html"),
+            mock.patch.object(_hub_model.shutil, "which", side_effect=lambda c: "/mnt/c/cmd.exe" if c == "cmd.exe" else None),
+            mock.patch.object(_hub_model.subprocess, "run", return_value=mock.Mock(returncode=0)) as m_run,
+        ):
+            ok, msg = _hub_model.open_in_browser(html_file)
+            self.assertTrue(ok)
+            self.assertIn("Windows browser", msg)
+            self.assertEqual(m_run.call_args[0][0][:4], ["cmd.exe", "/c", "start", ""])
+
+        # Native Windows branch: os.startfile
+        with (
+            mock.patch.object(_hub_model, "is_wsl", return_value=False),
+            mock.patch.object(_hub_model.os, "name", "nt"),
+            mock.patch.object(_hub_model.os, "startfile", create=True) as m_start,
+        ):
+            ok, msg = _hub_model.open_in_browser(html_file)
+            self.assertTrue(ok)
+            self.assertIn("default browser", msg)
+            m_start.assert_called_once()
+
+        # Headless Linux fallback: prints http.server hint cleanly
+        with (
+            mock.patch.object(_hub_model, "is_wsl", return_value=False),
+            mock.patch.object(_hub_model.os, "name", "posix"),
+            mock.patch.object(_hub_model.sys, "platform", "linux"),
+            mock.patch.dict(_hub_model.os.environ, {}, clear=True),
+        ):
+            ok, msg = _hub_model.open_in_browser(html_file)
+            self.assertFalse(ok)
+            self.assertIn("http.server", msg)
+
+    def test_interactive_init_wizard_via_stdin(self) -> None:
+        target = self.tmp / "wizard-repo"
+        target.mkdir()
+        answers = "\n".join([
+            str(target),
+            "wizard-app",
+            "python",
+            "zh",
+            "api,worker",
+            "api",
+            "y",
+            "n",
+            "github",
+            "",
+        ])
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "hub.py"), "init", "--interactive"],
+            input=answers,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        own = (target / "agent_hub" / "OWNERSHIP.yaml").read_text(encoding="utf-8")
+        self.assertIn('project: "wizard-app"', own)
+        self.assertIn('language: "zh"', own)
+        self.assertTrue((target / ".github" / "workflows" / "agent-hub.yml").is_file())
+        chk = _run_py(target / "agent_hub" / "scripts" / "check_hub_integrity.py", ["--hub", str(target / "agent_hub"), "--strict"])
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+    def test_cli_demo_and_dashboard_open_flags(self) -> None:
+        hub_py = SCRIPTS_DIR / "hub.py"
+        h_demo = _run_py(hub_py, ["demo", "--help"])
+        h_dash = _run_py(hub_py, ["dashboard", "--help"])
+        self.assertEqual(h_demo.returncode, 0)
+        self.assertIn("--open", h_demo.stdout)
+        self.assertEqual(h_dash.returncode, 0)
+        self.assertIn("--open", h_dash.stdout)
+
+    def test_bootstrapped_hub_contains_open_in_browser(self) -> None:
+        repo = self._init_git_hub_repo()
+        model_txt = (repo / "agent_hub" / "scripts" / "_hub_model.py").read_text(encoding="utf-8")
+        self.assertIn("def open_in_browser", model_txt)
+        self.assertIn("def is_wsl", model_txt)
 
 
 if __name__ == "__main__":

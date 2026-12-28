@@ -31,15 +31,28 @@ Stop letting AI agents accidentally edit another teammate's module, silently dri
 
 ---
 
-## Try It in 60 Seconds
+## How It Works in 3 Steps
+
+1. **Draw the lines** — `OWNERSHIP.yaml` lists which folder belongs to which module (and which AI agent).
+2. **Sync from one short page** — Every agent reads `board/DIGEST.md` (~30 lines) instead of guessing what teammates changed.
+3. **Request, don't intrude** — Need a fix in someone else's code? Run `hub.py cr new` instead of letting your AI edit their files.
+
+---
+
+## Try It in 60 Seconds (Auto-Opens Browser)
 
 ```bash
 git clone https://github.com/Night-lbk/agent-hub.git
 cd agent-hub
 
-# Run a 30-second live workflow inside a temporary real Git repo
-python3 scripts/run_demo.py --keep
+# WSL / macOS / Linux — runs a real 30-second Git demo and opens DASHBOARD.html
+python3 scripts/hub.py demo --open
+
+# Windows PowerShell / CMD
+.\agent-hub.cmd demo --open
 ```
+
+> **Cross-platform browser support (`--open`):** automatically detects **WSL** (`wslpath -w` + Windows browser), **Windows** (`os.startfile`), **macOS** (`open`), and **Linux desktop** (`xdg-open`). On headless SSH servers, it prints a ready-to-copy `python3 -m http.server` command instead of crashing.
 
 The demo walks through all 6 steps automatically:
 1. Bootstraps `agent_hub/` with IDE rules and a `pre-push` hook.
@@ -69,7 +82,15 @@ Outbox CRs (1):
 
 ---
 
-## Drop It Into Your Repository (Zero Runtime Dependencies)
+## Drop It Into Your Repository (Interactive Wizard or One-Liner)
+
+Don't want to remember flags? Just run the guided wizard:
+
+```bash
+python3 /path/to/agent-hub/scripts/hub.py init --interactive
+```
+
+Or pass flags directly:
 
 ```bash
 python3 /path/to/agent-hub/scripts/hub.py init \
@@ -125,7 +146,8 @@ Optional: install the `agent-hub` CLI globally in editable mode (`pip install -e
 | Sync board card from Git | `hub.py board sync --module <me> --status ACTIVE [--add-shim CR=path]` |
 | Check before commit / push | `hub.py check --working-tree` (or `--staged` / `--git-base origin/main`) |
 | Generate deterministic digest | `hub.py digest [--lang en\|zh]` |
-| Generate interactive HTML dashboard | `hub.py dashboard [--lang en\|zh]` |
+| Generate interactive HTML dashboard | `hub.py dashboard [--open] [--lang en\|zh]` |
+| Run 30-second live demo | `hub.py demo [--open]` |
 
 ---
 

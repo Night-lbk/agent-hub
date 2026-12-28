@@ -12,6 +12,10 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from _hub_model import open_in_browser, to_windows_path  # noqa: E402
 
 
 def _run(cmd: list[str], cwd: Path | None = None, expect_rc: int | None = 0) -> subprocess.CompletedProcess[str]:
@@ -27,7 +31,13 @@ def _run(cmd: list[str], cwd: Path | None = None, expect_rc: int | None = 0) -> 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a self-contained Agent Hub live workflow demo.")
     parser.add_argument("--keep", action="store_true", help="Keep temporary demo repo so you can inspect DASHBOARD.html")
+    parser.add_argument(
+        "--open",
+        action="store_true",
+        help="Keep demo workspace and auto-open DASHBOARD.html in your browser (WSL/Windows/macOS/Linux)",
+    )
     args = parser.parse_args()
+    keep = args.keep or args.open
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="agent-hub-demo-"))
     print(f"=== Agent Hub 30-Second Live Demo ===\nWorkspace: {tmp_dir}\n")
@@ -175,12 +185,19 @@ def main() -> int:
         print(dash.stdout.strip())
 
         print("\n=== DEMO PASSED (all 6 stages verified) ===")
-        if args.keep:
+        dash_path = tmp_dir / "agent_hub" / "board" / "DASHBOARD.html"
+        if keep:
             print(f"Kept demo workspace: {tmp_dir}")
-            print(f"Open dashboard: {tmp_dir / 'agent_hub' / 'board' / 'DASHBOARD.html'}")
+            print(f"Dashboard path: {dash_path}")
+            win_path = to_windows_path(dash_path)
+            if win_path and win_path != str(dash_path):
+                print(f"Windows path:   {win_path}")
+        if args.open:
+            ok, msg = open_in_browser(dash_path)
+            print(f"[{'OK' if ok else 'INFO'}] {msg}")
         return 0
     finally:
-        if not args.keep:
+        if not keep:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
