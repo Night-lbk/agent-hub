@@ -1,0 +1,14 @@
+module: "module_a"
+agent_id: "module_a-agent"
+branch: "main"
+head_sha: "TBD"
+status: "IDLE"
+updated_at: "2026-12-28"
+summary: "Initialized module status card."
+provided_interfaces: []
+consumed_contracts:
+  core-contracts: "1.0.0"
+blockers: []
+related_crs: []
+next_steps:
+  - "Fill provided_interfaces and verify module write_paths in OWNERSHIP.yaml"

@@ -1,0 +1,16 @@
+module: "scheduler"
+agent_id: "scheduler-agent"
+branch: "feat/scheduler-demux"
+head_sha: "c9d0e1f2"
+status: "ACTIVE"
+updated_at: "2026-12-28"
+summary: "Request demux and timer wheel aligned with rpc-core-contracts 1.2.0."
+provided_interfaces:
+  - "ReqDemux"
+  - "TimerWheel"
+consumed_contracts:
+  rpc-core-contracts: "1.2.0"
+blockers: []
+related_crs: ["CR-0002"]
+next_steps:
+  - "Verify FLUSH_ERR epoch and control channel contract alignment"

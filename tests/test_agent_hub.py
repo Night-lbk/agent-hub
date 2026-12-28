@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Comprehensive stdlib unit tests for Agent Hub v1.0."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HUB_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = HUB_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _hub_parser import dump_yaml, load_frontmatter, parse_yaml_text, write_frontmatter  # noqa: E402
+
+
+def _run_py(script: Path, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(script)] + args,
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _git(repo: Path, *args: str) -> None:
+    proc = subprocess.run(["git", "-C", str(repo)] + list(args), capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr}")
+
+
+class TestAgentHub(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="agent-hub-ut-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _init_git_hub_repo(self) -> Path:
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-b", "main")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "config", "user.name", "Tester")
+        (repo / "src" / "alpha").mkdir(parents=True)
+        (repo / "src" / "beta").mkdir(parents=True)
+        (repo / "src" / "contracts").mkdir(parents=True)
+        (repo / "src" / "alpha" / "a.h").write_text("int a();\n", encoding="utf-8")
+        (repo / "src" / "beta" / "b.h").write_text("int b();\n", encoding="utf-8")
+        (repo / "src" / "contracts" / "core_contracts.h").write_text("struct S {};\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "init")
+        proc = _run_py(
+            SCRIPTS_DIR / "init_hub.py",
+            [
+                "--target",
+                str(repo),
+                "--project",
+                "ut-proj",
+                "--modules",
+                "alpha,beta",
+                "--install-hook",
+                "--install-ide-rules",
+                "--module-me",
+                "alpha",
+            ],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "add hub")
+        return repo
+
+    def test_yaml_roundtrip_and_frontmatter(self) -> None:
+        data = {
+            "version": "1",
+            "flag": True,
+            "count": 42,
+            "items": ["x", "y"],
+            "nested": {"k": "hello: world"},
+            "empty_map": {},
+        }
+        parsed = parse_yaml_text(dump_yaml(data))
+        self.assertEqual(parsed, data)
+        md = self.tmp / "sample.md"
+        write_frontmatter(md, {"id": "CR-1", "status": "OPEN"}, "# Title\nBody line.")
+        fm, body = load_frontmatter(md)
+        self.assertEqual(fm["id"], "CR-1")
+        self.assertIn("Body line.", body)
+
+    def test_init_installs_ide_rules_hook_and_strict_passes(self) -> None:
+        repo = self._init_git_hub_repo()
+        self.assertTrue((repo / "AGENTS.md").is_file())
+        self.assertTrue((repo / "CLAUDE.md").is_file())
+        self.assertTrue((repo / ".cursor" / "rules" / "agent-hub.mdc").is_file())
+        self.assertTrue((repo / ".github" / "copilot-instructions.md").is_file())
+        self.assertTrue((repo / ".git" / "hooks" / "pre-push").is_file())
+        self.assertTrue((repo / "agent_hub" / "scripts" / "hub.py").is_file())
+        chk = _run_py(repo / "agent_hub" / "scripts" / "check_hub_integrity.py", ["--hub", str(repo / "agent_hub"), "--strict"])
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+    def test_ownership_auto_module_and_violation(self) -> None:
+        repo = self._init_git_hub_repo()
+        _git(repo, "checkout", "-b", "feat/alpha-bad")
+        (repo / "src" / "beta" / "b.h").write_text("int b_hacked();\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "intrude beta")
+        res = _run_py(repo / "agent_hub" / "scripts" / "check_ownership.py", ["--hub", "agent_hub", "--repo", ".", "--git-base", "main"], cwd=repo)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("[VIOLATION]", res.stdout)
+        self.assertIn("beta", res.stdout)
+
+    def test_ownership_forbids_deleting_cr(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        cr = _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Keep me", "--id", "CR-DEL-01"], cwd=repo)
+        self.assertEqual(cr.returncode, 0, cr.stderr)
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "add cr")
+        _git(repo, "checkout", "-b", "feat/delete-cr")
+        for f in (repo / "agent_hub" / "rfc").glob("CR-DEL-01*.md"):
+            f.unlink()
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "delete cr")
+        res = _run_py(repo / "agent_hub" / "scripts" / "check_ownership.py", ["--hub", "agent_hub", "--git-base", "main"], cwd=repo)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("deleting CR files is forbidden", res.stdout)
+
+    def test_ownership_contract_and_governance_warnings(self) -> None:
+        repo = self._init_git_hub_repo()
+        res = _run_py(
+            repo / "agent_hub" / "scripts" / "check_ownership.py",
+            ["--hub", "agent_hub", "--module", "alpha", "--files", "src/contracts/core_contracts.h,agent_hub/OWNERSHIP.yaml"],
+            cwd=repo,
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("[CONTRACT_APPROVAL_REQUIRED]", res.stdout)
+        self.assertIn("[GOVERNANCE_APPROVAL_REQUIRED]", res.stdout)
+        strict = _run_py(
+            repo / "agent_hub" / "scripts" / "check_ownership.py",
+            ["--hub", "agent_hub", "--module", "alpha", "--files", "agent_hub/OWNERSHIP.yaml", "--strict-governance"],
+            cwd=repo,
+        )
+        self.assertEqual(strict.returncode, 1)
+
+    def test_cr_lifecycle_and_collision_free_ids(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        r1 = _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "First fix"], cwd=repo)
+        r2 = _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Second fix"], cwd=repo)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("-alpha-01", r1.stdout)
+        self.assertIn("-alpha-02", r2.stdout)
+
+        cr_id = r1.stdout.split("(")[-1].rstrip(")\n")
+        # Illegal transition OPEN -> VERIFIED must fail
+        bad = _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", cr_id, "--status", "VERIFIED"], cwd=repo)
+        self.assertEqual(bad.returncode, 1)
+        # Legal OPEN -> IMPLEMENTING
+        ok1 = _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", cr_id, "--status", "IMPLEMENTING"], cwd=repo)
+        self.assertEqual(ok1.returncode, 0, ok1.stderr)
+        # RESOLVED without --commit must fail
+        nocommit = _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", cr_id, "--status", "RESOLVED"], cwd=repo)
+        self.assertEqual(nocommit.returncode, 2)
+        # RESOLVED with --commit passes
+        ok2 = _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", cr_id, "--status", "RESOLVED", "--commit", "deadbeef"], cwd=repo)
+        self.assertEqual(ok2.returncode, 0, ok2.stderr)
+
+    def test_duplicate_cr_id_detected(self) -> None:
+        repo = self._init_git_hub_repo()
+        rfc = repo / "agent_hub" / "rfc"
+        write_frontmatter(rfc / "CR-DUP-a.md", {"id": "CR-DUP", "title": "A", "status": "OPEN", "priority": "P1", "from_module": "alpha", "to_module": "beta"}, "# A")
+        write_frontmatter(rfc / "CR-DUP-b.md", {"id": "CR-DUP", "title": "B", "status": "OPEN", "priority": "P1", "from_module": "alpha", "to_module": "beta"}, "# B")
+        chk = _run_py(repo / "agent_hub" / "scripts" / "check_hub_integrity.py", ["--hub", "agent_hub"], cwd=repo)
+        self.assertEqual(chk.returncode, 1)
+        self.assertIn("Duplicate CR id 'CR-DUP'", chk.stdout)
+
+    def test_temporary_shim_triggers_cleanup_due_and_board_sync(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Fix API", "--id", "CR-SHIM-1"], cwd=repo)
+        bs = _run_py(
+            hub_py,
+            ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--status", "ACTIVE", "--add-shim", "CR-SHIM-1=src/alpha/shim.h"],
+            cwd=repo,
+        )
+        self.assertEqual(bs.returncode, 0, bs.stderr)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-SHIM-1", "--status", "IMPLEMENTING"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-SHIM-1", "--status", "RESOLVED", "--commit", "11223344"], cwd=repo)
+        chk = _run_py(hub_py, ["check", "--hub", "agent_hub"], cwd=repo)
+        self.assertEqual(chk.returncode, 0)
+        self.assertIn("CLEANUP_DUE", chk.stdout)
+
+    def test_digest_is_deterministic_and_dashboard_renders(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        out1 = self.tmp / "d1.md"
+        out2 = self.tmp / "d2.md"
+        _run_py(hub_py, ["digest", "--hub", "agent_hub", "--out", str(out1)], cwd=repo)
+        _run_py(hub_py, ["digest", "--hub", "agent_hub", "--out", str(out2)], cwd=repo)
+        self.assertEqual(out1.read_bytes(), out2.read_bytes())
+
+        html_out = self.tmp / "dash.html"
+        dash = _run_py(hub_py, ["dashboard", "--hub", "agent_hub", "--out", str(html_out)], cwd=repo)
+        self.assertEqual(dash.returncode, 0, dash.stderr)
+        text = html_out.read_text(encoding="utf-8")
+        self.assertIn("ut-proj", text)
+        self.assertIn("alpha", text)
+
+    def test_doctor_and_status(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        doc = _run_py(hub_py, ["doctor", "--hub", "agent_hub", "--repo", "."], cwd=repo)
+        self.assertEqual(doc.returncode, 0, doc.stdout + doc.stderr)
+        self.assertIn("[OK] pre_push_hook:", doc.stdout)
+        st = _run_py(hub_py, ["status", "--hub", "agent_hub", "--module", "alpha"], cwd=repo)
+        self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+        self.assertIn("Focus module: alpha", st.stdout)
+
+    def test_working_tree_and_staged_ownership_checks(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        # Untracked file in beta -> caught by --working-tree before commit
+        bad_file = repo / "src" / "beta" / "untracked.h"
+        bad_file.write_text("// bad\n", encoding="utf-8")
+        wt = _run_py(hub_py, ["check", "--hub", "agent_hub", "--working-tree"], cwd=repo)
+        self.assertEqual(wt.returncode, 1)
+        self.assertIn("src/beta/untracked.h", wt.stdout)
+        # Staged file in beta -> caught by --staged (pre-commit)
+        _git(repo, "add", "src/beta/untracked.h")
+        sg = _run_py(hub_py, ["check", "--hub", "agent_hub", "--staged"], cwd=repo)
+        self.assertEqual(sg.returncode, 1)
+        self.assertIn("src/beta/untracked.h", sg.stdout)
+
+    def test_json_outputs_for_status_cr_list_check(self) -> None:
+        import json
+
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "JSON test"], cwd=repo)
+
+        st_j = _run_py(hub_py, ["status", "--hub", "agent_hub", "--module", "alpha", "--json"], cwd=repo)
+        self.assertEqual(st_j.returncode, 0, st_j.stderr)
+        st_data = json.loads(st_j.stdout)
+        self.assertEqual(st_data["focus_module"], "alpha")
+        self.assertEqual(len(st_data["outbox_crs"]), 1)
+
+        cr_j = _run_py(hub_py, ["cr", "list", "--hub", "agent_hub", "--open", "--json"], cwd=repo)
+        self.assertEqual(cr_j.returncode, 0, cr_j.stderr)
+        cr_data = json.loads(cr_j.stdout)
+        self.assertEqual(len(cr_data), 1)
+
+        chk_j = _run_py(hub_py, ["check", "--hub", "agent_hub", "--files", "src/alpha/a.h", "--json"], cwd=repo)
+        self.assertEqual(chk_j.returncode, 0, chk_j.stderr)
+        chk_data = json.loads(chk_j.stdout)
+        self.assertEqual(chk_data["status"], "PASS")
+        self.assertEqual(chk_data["ownership"]["status"], "PASS")
+
+    def test_contract_bump_and_adr_new(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        # Downgrade must fail
+        down = _run_py(hub_py, ["contract", "bump", "--hub", "agent_hub", "--id", "core-contracts", "--version", "0.9.0"], cwd=repo)
+        self.assertEqual(down.returncode, 1)
+        # Upgrade triggers NEEDS_SYNC on alpha & beta
+        up = _run_py(hub_py, ["contract", "bump", "--hub", "agent_hub", "--id", "core-contracts", "--version", "1.1.0"], cwd=repo)
+        self.assertEqual(up.returncode, 0, up.stderr)
+        self.assertIn("NEEDS_SYNC", up.stdout)
+        self.assertIn("alpha", up.stdout)
+        self.assertIn("beta", up.stdout)
+
+        # Create two ADRs and verify sequential numbering + DIGEST inclusion
+        a1 = _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "Single contract", "--modules", "alpha,beta", "--status", "ACCEPTED"], cwd=repo)
+        a2 = _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "No silent edits", "--modules", "alpha,beta"], cwd=repo)
+        self.assertEqual(a1.returncode, 0, a1.stderr)
+        self.assertEqual(a2.returncode, 0, a2.stderr)
+        self.assertIn("ADR-0001", a1.stdout)
+        self.assertIn("ADR-0002", a2.stdout)
+        digest = (repo / "agent_hub" / "board" / "DIGEST.md").read_text(encoding="utf-8")
+        self.assertIn("ADR-0001", digest)
+        self.assertIn("ADR-0002", digest)
+
+    def test_shared_model_snapshot_loader(self) -> None:
+        from _hub_model import load_hub_snapshot
+
+        snap = load_hub_snapshot(HUB_ROOT / "examples" / "distributed-rpc")
+        self.assertEqual(len(snap.errors), 0)
+        self.assertEqual(len(snap.modules), 4)
+        self.assertEqual(len(snap.contracts), 2)
+        self.assertEqual(len(snap.drifts), 2)
+        self.assertEqual(len(snap.shims), 1)
+        d = snap.to_dict()
+        self.assertEqual(d["summary"]["active_high_crs"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+stages:
+  - test
+
+agent_hub_selftest:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - python3 -m unittest discover -s tests -v
+    - python3 scripts/run_demo.py
+    - python3 scripts/check_hub_integrity.py --hub examples/distributed-rpc
+    - python3 scripts/hub.py status --hub examples/distributed-rpc --json >/dev/null

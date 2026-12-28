@@ -1,0 +1,11 @@
+version: "1"
+contracts:
+  core-contracts:
+    current_version: "1.0.0"
+    owner: "architect"
+    files:
+      - "src/contracts/core_contracts.h"
+    consumers: ["module_a", "module_b"]
+    verify_cmd: ""
+    summary: "Cross-module core interfaces, error codes, and ABI assertions"
+    updated_at: "2026-12-28"

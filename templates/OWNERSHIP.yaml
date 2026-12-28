@@ -1,0 +1,36 @@
+version: "1"
+project: "my-project"
+hub_root: "agent_hub"
+
+# 公共契约路径：任何模块触碰这些路径都会触发双签提醒
+contract_paths:
+  - "src/contracts/**"
+
+# 允许所有模块协作修改的非源码公共路径
+shared_paths:
+  - "agent_hub/rfc/**"
+  - "agent_hub/decisions/**"
+
+contract_architects:
+  - "@architect"
+
+modules:
+  module_a:
+    agent_id: "module_a-agent"
+    owners: ["@owner_a"]
+    write_paths:
+      - "src/module_a/**"
+      - "test/module_a/**"
+    readonly_deps: []
+    board_file: "board/module_a.yaml"
+    approval_required: true
+
+  module_b:
+    agent_id: "module_b-agent"
+    owners: ["@owner_b"]
+    write_paths:
+      - "src/module_b/**"
+      - "test/module_b/**"
+    readonly_deps: ["module_a"]
+    board_file: "board/module_b.yaml"
+    approval_required: true
