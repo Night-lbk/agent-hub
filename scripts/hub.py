@@ -18,7 +18,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from _hub_model import load_hub_snapshot  # noqa: E402
+from _hub_model import HUB_VERSION, load_hub_snapshot, resolve_hub_dir, style  # noqa: E402
 from _hub_parser import (  # noqa: E402
     CR_ALLOWED_TRANSITIONS,
     HubParseError,
@@ -90,7 +90,7 @@ def _find_cr_file(rfc_dir: Path, cr_id: str) -> Path | None:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     repo_dir = Path(args.repo).resolve()
     checks: List[dict] = []
     issues = 0
@@ -127,22 +127,23 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(json.dumps({"status": "PASS" if overall == 0 else "FAIL", "checks": checks, "integrity": snap.to_dict()}, ensure_ascii=False, indent=2))
         return overall
 
-    print(f"=== Agent Hub Doctor: {hub_dir} ===")
+    print(style(f"=== Agent Hub Doctor: {hub_dir} ===", "bold"))
     for item in checks:
-        print(f"[{item['status']}] {item['name']}: {item['detail']}")
+        color = "green" if item["status"] == "OK" else ("yellow" if item["status"] == "WARN" else "red")
+        print(f"{style('[' + item['status'] + ']', color)} {item['name']}: {item['detail']}")
     print_integrity_report(snap, strict=False)
     return overall
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     snap = load_hub_snapshot(hub_dir)
     if snap.errors and not snap.modules:
         if args.json:
             print(json.dumps(snap.to_dict(), ensure_ascii=False, indent=2))
         else:
             for e in snap.errors:
-                print(f"[ERROR] {e}", file=sys.stderr)
+                print(f"{style('[ERROR]', 'red')} {e}", file=sys.stderr)
         return 2
 
     focus = args.module
@@ -157,21 +158,24 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"=== {snap.project} Status Brief ===")
+    print(style(f"=== {snap.project} Status Brief ===", "bold"))
     if focus:
-        print(f"Focus module: {focus}")
+        print(f"Focus module: {style(focus, 'cyan')}")
     print("\nModules:")
     for mod_name, msnap in sorted(snap.modules.items()):
-        sync = (
-            f"NEEDS_SYNC({','.join(f'{d.contract_id}:{d.adapted_version}->{d.current_version}' for d in msnap.drifts)})"
-            if msnap.drifts
-            else "OK"
-        )
-        print(f"  - {mod_name:10s} [{msnap.status:15s}] {msnap.branch}@{msnap.head_sha} | {sync}")
+        if msnap.drifts:
+            sync = style(
+                f"NEEDS_SYNC({','.join(f'{d.contract_id}:{d.adapted_version}->{d.current_version}' for d in msnap.drifts)})",
+                "yellow",
+            )
+        else:
+            sync = style("OK", "green")
+        print(f"  - {mod_name:12s} [{msnap.status:15s}] {msnap.branch}@{msnap.head_sha} | {sync}")
 
     print(f"\nInbox CRs ({len(inbox)}):")
     for c in inbox:
-        print(f"  - {c.id} [{c.priority}/{c.status}] {c.from_module}->{c.to_module}: {c.title}")
+        pr_col = "red" if c.priority == "P0" else ("yellow" if c.priority == "P1" else "cyan")
+        print(f"  - {c.id} [{style(c.priority, pr_col)}/{c.status}] {c.from_module}->{c.to_module}: {c.title}")
     if focus:
         print(f"\nOutbox CRs ({len(outbox)}):")
         for c in outbox:
@@ -179,12 +183,12 @@ def cmd_status(args: argparse.Namespace) -> int:
     if snap.cleanup_due_shims:
         print("\nShims Ready for Cleanup:")
         for s in snap.cleanup_due_shims:
-            print(f"  - [CLEANUP_DUE] {s.module}: {s.shim_path} ({s.cr_id} RESOLVED)")
+            print(f"  - {style('[CLEANUP_DUE]', 'yellow')} {s.module}: {s.shim_path} ({s.cr_id} RESOLVED)")
     return 0
 
 
 def cmd_cr_new(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     ownership = load_yaml_file(hub_dir / "OWNERSHIP.yaml")
     modules = ownership.get("modules", {})
     if args.from_module not in modules or args.to_module not in modules:
@@ -217,21 +221,21 @@ def cmd_cr_new(args: argparse.Namespace) -> int:
         "resolution_commit": "",
     }
     body = (
-        f"# {cr_id}｜{args.title}\n\n"
-        "## 1. 背景与问题证据\n"
-        f"- 发起模块：`{args.from_module}` → 目标模块：`{args.to_module}`\n"
-        "- 请补充精确文件路径、行号与复现现象。\n\n"
-        "## 2. 影响范围与风险等级\n"
-        f"- 优先级：`{args.priority}`\n\n"
-        "## 3. 最小建议 Diff\n"
+        f"# {cr_id} | {args.title}\n\n"
+        "## 1. Context & Evidence\n"
+        f"- From: `{args.from_module}` -> To: `{args.to_module}`\n"
+        "- Add exact file paths, line numbers, and reproduction logs.\n\n"
+        "## 2. Impact & Risk\n"
+        f"- Priority: `{args.priority}`\n\n"
+        "## 3. Minimal Proposed Diff\n"
         "```diff\n"
-        "# 在此粘贴最小改动建议（不要夹带无关重构）\n"
+        "# Paste minimal suggested diff here (no unrelated refactors)\n"
         "```\n\n"
-        "## 4. 验收标准与回归测试\n"
-        "- [ ] 目标模块单测与 `check_hub_integrity.py` 通过。\n\n"
-        "## 5. 备选方案与取舍\n"
-        "- 无\n\n"
-        "## 6. 处理记录与闭环回填\n"
+        "## 4. Acceptance Criteria & Tests\n"
+        "- [ ] Target module tests and `check_hub_integrity.py` pass.\n\n"
+        "## 5. Alternatives Considered\n"
+        "- None\n\n"
+        "## 6. Resolution Log\n"
     )
     out_file = rfc_dir / f"{cr_id}-{_slugify(args.title)}.md"
     write_frontmatter(out_file, fm, body)
@@ -253,7 +257,7 @@ def cmd_cr_new(args: argparse.Namespace) -> int:
 
 
 def cmd_cr_list(args: argparse.Namespace) -> int:
-    snap = load_hub_snapshot(Path(args.hub))
+    snap = load_hub_snapshot(resolve_hub_dir(args.hub))
     items = snap.crs
     if args.open:
         items = [c for c in items if c.status not in {"RESOLVED", "REJECTED"}]
@@ -270,7 +274,7 @@ def cmd_cr_list(args: argparse.Namespace) -> int:
 
 
 def cmd_cr_transition(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     target_status = args.status.upper()
     if target_status not in VALID_CR_STATUS:
         print(f"[ERROR] Invalid status '{target_status}'. Valid: {sorted(VALID_CR_STATUS)}", file=sys.stderr)
@@ -299,11 +303,11 @@ def cmd_cr_transition(args: argparse.Namespace) -> int:
     fm["updated_at"] = today
     if args.commit:
         fm["resolution_commit"] = args.commit
-    note = f"- `{today}` 状态变更为 `{target_status}`"
+    note = f"- `{today}` status changed to `{target_status}`"
     if args.commit:
-        note += f"（commit: `{args.commit}`）"
+        note += f" (commit: `{args.commit}`)"
     if args.note:
-        note += f"：{args.note}"
+        note += f": {args.note}"
     body = body.rstrip() + "\n" + note + "\n"
     write_frontmatter(cr_file, fm, body)
     generate_digest(hub_dir)
@@ -312,7 +316,7 @@ def cmd_cr_transition(args: argparse.Namespace) -> int:
 
 
 def cmd_contract_bump(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     reg_path = hub_dir / "contracts" / "REGISTRY.yaml"
     try:
         reg = load_yaml_file(reg_path)
@@ -330,10 +334,9 @@ def cmd_contract_bump(args: argparse.Namespace) -> int:
         return 2
     old_ver = str(contracts[args.id].get("current_version", "0.0.0"))
     p_old = parse_semver(old_ver)
-    if p_old is not None:
-        if p_new < p_old or (p_new == p_old and not args.allow_same):
-            print(f"[ERROR] New version '{new_ver}' must be greater than current '{old_ver}'.", file=sys.stderr)
-            return 1
+    if p_old is not None and (p_new < p_old or (p_new == p_old and not args.allow_same)):
+        print(f"[ERROR] New version '{new_ver}' must be greater than current '{old_ver}'.", file=sys.stderr)
+        return 1
 
     contracts[args.id]["current_version"] = new_ver
     contracts[args.id]["updated_at"] = date.today().isoformat()
@@ -349,7 +352,7 @@ def cmd_contract_bump(args: argparse.Namespace) -> int:
 
 
 def cmd_adr_new(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     status = args.status.upper()
     if status not in VALID_ADR_STATUS:
         print(f"[ERROR] Invalid ADR status '{status}'. Valid: {sorted(VALID_ADR_STATUS)}", file=sys.stderr)
@@ -371,11 +374,11 @@ def cmd_adr_new(args: argparse.Namespace) -> int:
         "updated_at": today,
     }
     body = (
-        f"# {adr_id}｜{args.title}\n\n"
-        "## 1. 背景与需要拍板的问题\n- 待补充\n\n"
-        "## 2. 备选方案对比\n| 方案 | 优点 | 缺点 |\n|---|---|---|\n| A | | |\n| B | | |\n\n"
-        "## 3. 最终决定\n- 选定方案：\n- 不可违反的不变量：\n\n"
-        "## 4. 后果与后续动作\n- 关联契约变更：\n- 需跟进的 CR：\n"
+        f"# {adr_id} | {args.title}\n\n"
+        "## 1. Context\n- Describe the decision problem.\n\n"
+        "## 2. Options Considered\n| Option | Pros | Cons |\n|---|---|---|\n| A | | |\n| B | | |\n\n"
+        "## 3. Decision\n- Chosen option:\n- Non-negotiable invariants:\n\n"
+        "## 4. Consequences\n- Related contract updates:\n- Follow-up CRs:\n"
     )
     out_file = adr_dir / f"{adr_id}-{_slugify(args.title)}.md"
     write_frontmatter(out_file, fm, body)
@@ -385,7 +388,7 @@ def cmd_adr_new(args: argparse.Namespace) -> int:
 
 
 def cmd_board_sync(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub).resolve()
+    hub_dir = resolve_hub_dir(args.hub)
     repo_dir = Path(args.repo).resolve()
     ownership = load_yaml_file(hub_dir / "OWNERSHIP.yaml")
     modules = ownership.get("modules", {})
@@ -450,7 +453,7 @@ def cmd_board_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    hub_dir = Path(args.hub)
+    hub_dir = resolve_hub_dir(args.hub)
     rc1 = 0
     own_res = None
     if args.git_base or args.files or args.working_tree or args.staged:
@@ -486,16 +489,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="hub.py", description="Unified Agent Hub CLI.")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("version", help="Print Agent Hub version")
+
     p_init = sub.add_parser("init", help="Bootstrap agent_hub/ in a repo (forwards args to init_hub.py)")
     p_init.add_argument("init_args", nargs=argparse.REMAINDER)
 
     p_doc = sub.add_parser("doctor", help="Check local Agent Hub setup and integrity")
-    p_doc.add_argument("--hub", default="agent_hub")
+    p_doc.add_argument("--hub", help="Auto-discovered if omitted")
     p_doc.add_argument("--repo", default=".")
     p_doc.add_argument("--json", action="store_true")
 
     p_st = sub.add_parser("status", help="Show one-screen standup status brief")
-    p_st.add_argument("--hub", default="agent_hub")
+    p_st.add_argument("--hub", help="Auto-discovered if omitted")
     p_st.add_argument("--module")
     p_st.add_argument("--json", action="store_true")
 
@@ -503,7 +508,7 @@ def main() -> int:
     cr_sub = p_cr.add_subparsers(dest="cr_cmd", required=True)
 
     p_cr_new = cr_sub.add_parser("new", help="Create a new collision-free CR")
-    p_cr_new.add_argument("--hub", default="agent_hub")
+    p_cr_new.add_argument("--hub", help="Auto-discovered if omitted")
     p_cr_new.add_argument("--from", dest="from_module", required=True)
     p_cr_new.add_argument("--to", dest="to_module", required=True)
     p_cr_new.add_argument("--priority", default="P1")
@@ -513,14 +518,14 @@ def main() -> int:
     p_cr_new.add_argument("--id")
 
     p_cr_ls = cr_sub.add_parser("list", help="List CRs")
-    p_cr_ls.add_argument("--hub", default="agent_hub")
+    p_cr_ls.add_argument("--hub", help="Auto-discovered if omitted")
     p_cr_ls.add_argument("--to", dest="to_module")
     p_cr_ls.add_argument("--from", dest="from_module")
     p_cr_ls.add_argument("--open", action="store_true")
     p_cr_ls.add_argument("--json", action="store_true")
 
     p_cr_tr = cr_sub.add_parser("transition", help="Transition a CR status following the state machine")
-    p_cr_tr.add_argument("--hub", default="agent_hub")
+    p_cr_tr.add_argument("--hub", help="Auto-discovered if omitted")
     p_cr_tr.add_argument("--id", required=True)
     p_cr_tr.add_argument("--status", required=True)
     p_cr_tr.add_argument("--commit")
@@ -529,7 +534,7 @@ def main() -> int:
     p_contract = sub.add_parser("contract", help="Manage shared contracts")
     ct_sub = p_contract.add_subparsers(dest="contract_cmd", required=True)
     p_cb = ct_sub.add_parser("bump", help="Bump contract SemVer and broadcast NEEDS_SYNC")
-    p_cb.add_argument("--hub", default="agent_hub")
+    p_cb.add_argument("--hub", help="Auto-discovered if omitted")
     p_cb.add_argument("--id", required=True)
     p_cb.add_argument("--version", required=True)
     p_cb.add_argument("--allow-same", action="store_true")
@@ -537,7 +542,7 @@ def main() -> int:
     p_adr = sub.add_parser("adr", help="Manage Architecture Decision Records")
     adr_sub = p_adr.add_subparsers(dest="adr_cmd", required=True)
     p_an = adr_sub.add_parser("new", help="Create a new numbered ADR")
-    p_an.add_argument("--hub", default="agent_hub")
+    p_an.add_argument("--hub", help="Auto-discovered if omitted")
     p_an.add_argument("--title", required=True)
     p_an.add_argument("--modules")
     p_an.add_argument("--owners")
@@ -548,7 +553,7 @@ def main() -> int:
     p_board = sub.add_parser("board", help="Manage module board cards")
     b_sub = p_board.add_subparsers(dest="board_cmd", required=True)
     p_bsync = b_sub.add_parser("sync", help="Update board/<module>.yaml from git and flags")
-    p_bsync.add_argument("--hub", default="agent_hub")
+    p_bsync.add_argument("--hub", help="Auto-discovered if omitted")
     p_bsync.add_argument("--module", required=True)
     p_bsync.add_argument("--repo", default=".")
     p_bsync.add_argument("--status")
@@ -560,7 +565,7 @@ def main() -> int:
     p_bsync.add_argument("--remove-shim", action="append")
 
     p_chk = sub.add_parser("check", help="Run ownership + integrity checks")
-    p_chk.add_argument("--hub", default="agent_hub")
+    p_chk.add_argument("--hub", help="Auto-discovered if omitted")
     p_chk.add_argument("--module")
     p_chk.add_argument("--repo", default=".")
     p_chk.add_argument("--git-base")
@@ -573,15 +578,20 @@ def main() -> int:
     p_chk.add_argument("--json", action="store_true")
 
     p_dig = sub.add_parser("digest", help="Generate deterministic DIGEST.md")
-    p_dig.add_argument("--hub", default="agent_hub")
+    p_dig.add_argument("--hub", help="Auto-discovered if omitted")
     p_dig.add_argument("--out")
+    p_dig.add_argument("--lang", choices=["en", "zh"])
     p_dig.add_argument("--with-timestamp", action="store_true")
 
-    p_dash = sub.add_parser("dashboard", help="Generate offline HTML dashboard")
-    p_dash.add_argument("--hub", default="agent_hub")
+    p_dash = sub.add_parser("dashboard", help="Generate interactive offline HTML dashboard")
+    p_dash.add_argument("--hub", help="Auto-discovered if omitted")
     p_dash.add_argument("--out")
+    p_dash.add_argument("--lang", choices=["en", "zh"])
 
     args = parser.parse_args()
+    if args.command == "version":
+        print(f"Agent Hub {HUB_VERSION}")
+        return 0
     if args.command == "init":
         return subprocess.run([sys.executable, str(SCRIPT_DIR / "init_hub.py")] + args.init_args).returncode
     if args.command == "doctor":
@@ -604,7 +614,7 @@ def main() -> int:
         return cmd_check(args)
     if args.command == "digest":
         try:
-            out_path = generate_digest(Path(args.hub), Path(args.out) if args.out else None, args.with_timestamp)
+            out_path = generate_digest(resolve_hub_dir(args.hub), Path(args.out) if args.out else None, args.with_timestamp, args.lang)
             print(f"[OK] Generated {out_path}")
             return 0
         except RuntimeError as exc:
@@ -612,7 +622,7 @@ def main() -> int:
             return 2
     if args.command == "dashboard":
         try:
-            out_path = generate_dashboard(Path(args.hub), Path(args.out) if args.out else None)
+            out_path = generate_dashboard(resolve_hub_dir(args.hub), Path(args.out) if args.out else None, args.lang)
             print(f"[OK] Generated dashboard {out_path}")
             return 0
         except RuntimeError as exc:

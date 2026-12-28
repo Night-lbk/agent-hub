@@ -1,0 +1,21 @@
+version: "1"
+contracts:
+  openapi-v1:
+    current_version: "1.3.0"
+    owner: "backend"
+    files:
+      - "packages/contracts/openapi.yaml"
+    consumers: ["frontend", "backend"]
+    verify_cmd: "npx @redocly/cli lint packages/contracts/openapi.yaml"
+    summary: "REST API schema for orders, users, and checkout endpoints"
+    updated_at: "2026-12-28"
+
+  shared-ts-types:
+    current_version: "1.2.0"
+    owner: "platform"
+    files:
+      - "packages/contracts/types.ts"
+    consumers: ["frontend", "backend", "worker"]
+    verify_cmd: "npx tsc --noEmit -p packages/contracts/tsconfig.json"
+    summary: "Shared TypeScript event payloads and error envelope definitions"
+    updated_at: "2026-12-28"

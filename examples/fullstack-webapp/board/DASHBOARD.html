@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fullstack-webapp-demo — Agent Hub Dashboard</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --panel-alt:#0b1220; --line:#334155; --fg:#e2e8f0; --muted:#94a3b8;
+           --ok:#166534; --ok-fg:#86efac; --warn:#854d0e; --warn-fg:#fde047;
+           --err:#991b1b; --err-fg:#fca5a5; --info:#1e3a8a; --info-fg:#93c5fd; }
+  :root[data-theme="light"] { --bg:#f8fafc; --panel:#ffffff; --panel-alt:#f1f5f9; --line:#cbd5e1; --fg:#0f172a; --muted:#475569;
+           --ok:#dcfce7; --ok-fg:#166534; --warn:#fef9c3; --warn-fg:#854d0e;
+           --err:#fee2e2; --err-fg:#991b1b; --info:#dbeafe; --info-fg:#1e40af; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+          background:var(--bg); color:var(--fg); line-height:1.5; }
+  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:16px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  h2 { margin:0 0 12px; font-size:17px; }
+  .sub { color:var(--muted); margin:0; font-size:13px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
+  input[type="search"] { flex:1; min-width:240px; padding:9px 12px; border-radius:8px;
+                          border:1px solid var(--line); background:var(--panel); color:var(--fg); font-size:13px; }
+  button { padding:8px 14px; border-radius:8px; border:1px solid var(--line);
+            background:var(--panel); color:var(--fg); font-size:13px; cursor:pointer; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .kpi .num { font-size:28px; font-weight:700; margin-top:4px; }
+  .kpi .lbl { font-size:12px; color:var(--muted); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  code { background:var(--panel-alt); padding:2px 5px; border-radius:4px; font-size:12px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .ok { background:var(--ok); color:var(--ok-fg); }
+  .warn { background:var(--warn); color:var(--warn-fg); }
+  .err { background:var(--err); color:var(--err-fg); }
+  .info { background:var(--info); color:var(--info-fg); }
+  .kanban { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .col { background:var(--panel-alt); border:1px solid var(--line); border-radius:8px; padding:10px; min-height:100px; }
+  .col h3 { margin:0 0 8px; font-size:13px; color:var(--muted); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
+  .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+  .card-title { font-size:13px; font-weight:600; margin-bottom:4px; }
+  .card-meta { font-size:11px; color:var(--muted); }
+  .muted { color:var(--muted); font-size:12px; }
+  .hidden { display:none !important; }
+  @media (max-width:860px) { .kanban { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>fullstack-webapp-demo — Agent Hub Dashboard</h1>
+      <p class="sub">Generated deterministically from Git blackboard · zero external dependencies · works offline</p>
+    </div>
+    <button id="themeBtn" type="button">Toggle Light / Dark</button>
+  </header>
+
+  <div class="controls">
+    <input id="filterInput" type="search" placeholder="Filter modules, CRs, contracts, or priority (e.g. P0, NEEDS_SYNC)..." aria-label="Filter dashboard">
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Modules</div><div class="num">3</div></div>
+    <div class="kpi"><div class="lbl">Contracts</div><div class="num">2</div></div>
+    <div class="kpi"><div class="lbl">Contract Drift</div><div class="num">2</div></div>
+    <div class="kpi"><div class="lbl">Active P0/P1 CRs</div><div class="num">2</div></div>
+    <div class="kpi"><div class="lbl">Shims Due</div><div class="num">0</div></div>
+  </div>
+
+  <section>
+    <h2>Module Status</h2>
+    <table><thead><tr><th>Module</th><th>Status</th><th>Branch / SHA</th><th>Contract Sync</th><th>Blockers</th></tr></thead>
+    <tbody><tr class="filter-item"><td><strong>backend</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/checkout-idempotency</code> @ <code>9b1d7e20</code></td><td><span class="badge ok">OK</span></td><td>CR-0002: worker retries can double-charge without idempotency key</td></tr><tr class="filter-item"><td><strong>frontend</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/orders-infinite-scroll</code> @ <code>4f2a9c11</code></td><td><span class="badge warn">NEEDS_SYNC openapi-v1: 1.2.0 → 1.3.0</span> </td><td>Waiting for backend CR-0001 cursor pagination field</td></tr><tr class="filter-item"><td><strong>worker</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>fix/payment-retry-queue</code> @ <code>77a3c8d2</code></td><td><span class="badge warn">NEEDS_SYNC shared-ts-types: 1.1.0 → 1.2.0</span> </td><td>CR-0002 P0 idempotency check pending</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>Cross-Module CR Kanban</h2>
+    <div class="kanban">
+      <div class="col"><h3>Open (DRAFT / OPEN)</h3><div class="card filter-item"><div class="card-top"><code>CR-0001</code><span class="badge warn">P1</span></div><div class="card-title">add cursor and nextCursor fields to GET /v1/orders</div><div class="card-meta">frontend → backend · OPEN</div></div><div class="card filter-item"><div class="card-top"><code>CR-0002</code><span class="badge err">P0</span></div><div class="card-title">enforce idempotencyKey deduplication in PaymentJobConsumer</div><div class="card-meta">backend → worker · OPEN</div></div></div>
+      <div class="col"><h3>In Progress (ACCEPTED / IMPLEMENTING / VERIFIED)</h3><p class="muted">None</p></div>
+      <div class="col"><h3>Closed / Deferred (RESOLVED / REJECTED / DEFERRED)</h3><p class="muted">None</p></div>
+    </div>
+  </section>
+
+  <section><h2>Temporary Shims</h2><table><thead><tr><th>Module</th><th>Linked CR</th><th>CR Status</th><th>Path</th><th>Action</th></tr></thead><tbody><tr class="filter-item"><td>frontend</td><td><code>CR-0001</code></td><td>OPEN</td><td><code>packages/frontend/src/compat/ordersCursorShim.ts</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
+
+  <section>
+    <h2>Shared Contract Registry</h2>
+    <table><thead><tr><th>Contract ID</th><th>Version</th><th>Owner</th><th>Consumers</th><th>Files</th></tr></thead>
+    <tbody><tr class="filter-item"><td><code>openapi-v1</code></td><td><strong>1.3.0</strong></td><td>backend</td><td>frontend, backend</td><td>packages/contracts/openapi.yaml</td></tr><tr class="filter-item"><td><code>shared-ts-types</code></td><td><strong>1.2.0</strong></td><td>platform</td><td>frontend, backend, worker</td><td>packages/contracts/types.ts</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>Architecture Decision Records (ADR)</h2>
+    <ul><li class="filter-item"><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> OpenAPI schema is the single source of truth for API types</li></ul>
+  </section>
+
+<script>
+(function() {
+  var root = document.documentElement;
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  var input = document.getElementById("filterInput");
+  input.addEventListener("input", function() {
+    var q = input.value.trim().toLowerCase();
+    var items = document.querySelectorAll(".filter-item");
+    for (var i = 0; i < items.length; i++) {
+      var txt = (items[i].textContent || "").toLowerCase();
+      items[i].classList.toggle("hidden", q !== "" && txt.indexOf(q) === -1);
+    }
+  });
+})();
+</script>
+</body>
+</html>

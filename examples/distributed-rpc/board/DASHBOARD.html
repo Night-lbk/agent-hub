@@ -1,52 +1,71 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>distributed-rpc-demo — Agent Hub Dashboard</title>
+<title>distributed-rpc-demo — Agent Hub 离线看板</title>
 <style>
-  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --fg:#e2e8f0; --muted:#94a3b8;
+  :root { --bg:#0f172a; --panel:#1e293b; --panel-alt:#0b1220; --line:#334155; --fg:#e2e8f0; --muted:#94a3b8;
            --ok:#166534; --ok-fg:#86efac; --warn:#854d0e; --warn-fg:#fde047;
            --err:#991b1b; --err-fg:#fca5a5; --info:#1e3a8a; --info-fg:#93c5fd; }
+  :root[data-theme="light"] { --bg:#f8fafc; --panel:#ffffff; --panel-alt:#f1f5f9; --line:#cbd5e1; --fg:#0f172a; --muted:#475569;
+           --ok:#dcfce7; --ok-fg:#166534; --warn:#fef9c3; --warn-fg:#854d0e;
+           --err:#fee2e2; --err-fg:#991b1b; --info:#dbeafe; --info-fg:#1e40af; }
   * { box-sizing:border-box; }
   body { margin:0; padding:24px; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
           background:var(--bg); color:var(--fg); line-height:1.5; }
-  h1 { margin:0 0 6px; font-size:24px; }
-  h2 { margin:0 0 12px; font-size:17px; color:#f8fafc; }
-  .sub { color:var(--muted); margin:0 0 20px; font-size:13px; }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:20px; }
+  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:16px; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  h2 { margin:0 0 12px; font-size:17px; }
+  .sub { color:var(--muted); margin:0; font-size:13px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
+  input[type="search"] { flex:1; min-width:240px; padding:9px 12px; border-radius:8px;
+                          border:1px solid var(--line); background:var(--panel); color:var(--fg); font-size:13px; }
+  button { padding:8px 14px; border-radius:8px; border:1px solid var(--line);
+            background:var(--panel); color:var(--fg); font-size:13px; cursor:pointer; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
   .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
   .kpi .num { font-size:28px; font-weight:700; margin-top:4px; }
   .kpi .lbl { font-size:12px; color:var(--muted); }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { color:var(--muted); font-weight:600; }
-  code { background:#0b1220; padding:2px 5px; border-radius:4px; font-size:12px; color:#cbd5e1; }
+  code { background:var(--panel-alt); padding:2px 5px; border-radius:4px; font-size:12px; }
   .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
   .ok { background:var(--ok); color:var(--ok-fg); }
   .warn { background:var(--warn); color:var(--warn-fg); }
   .err { background:var(--err); color:var(--err-fg); }
   .info { background:var(--info); color:var(--info-fg); }
   .kanban { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
-  .col { background:#0b1220; border:1px solid var(--line); border-radius:8px; padding:10px; min-height:100px; }
+  .col { background:var(--panel-alt); border:1px solid var(--line); border-radius:8px; padding:10px; min-height:100px; }
   .col h3 { margin:0 0 8px; font-size:13px; color:var(--muted); }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
   .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
   .card-title { font-size:13px; font-weight:600; margin-bottom:4px; }
   .card-meta { font-size:11px; color:var(--muted); }
   .muted { color:var(--muted); font-size:12px; }
+  .hidden { display:none !important; }
   @media (max-width:860px) { .kanban { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
-  <h1>distributed-rpc-demo — Agent Hub 离线看板</h1>
-  <p class="sub">由 <code>generate_dashboard.py</code> 从 Git 黑板确定性生成 · 零外部依赖 · 可直接浏览器打开</p>
+  <header>
+    <div>
+      <h1>distributed-rpc-demo — Agent Hub 离线看板</h1>
+      <p class="sub">由 generate_dashboard.py 从 Git 黑板确定性生成 · 零外部依赖 · 浏览器离线即开</p>
+    </div>
+    <button id="themeBtn" type="button">切换亮 / 暗主题</button>
+  </header>
+
+  <div class="controls">
+    <input id="filterInput" type="search" placeholder="输入关键字实时筛选模块、CR、契约或优先级（例如 P0、NEEDS_SYNC）..." aria-label="Filter dashboard">
+  </div>
 
   <div class="kpis">
     <div class="kpi"><div class="lbl">模块数</div><div class="num">4</div></div>
     <div class="kpi"><div class="lbl">公共契约</div><div class="num">2</div></div>
-    <div class="kpi"><div class="lbl">契约漂移 (NEEDS_SYNC)</div><div class="num">2</div></div>
+    <div class="kpi"><div class="lbl">契约漂移</div><div class="num">2</div></div>
     <div class="kpi"><div class="lbl">活跃 P0/P1 CR</div><div class="num">2</div></div>
     <div class="kpi"><div class="lbl">待清理 Shim</div><div class="num">0</div></div>
   </div>
@@ -54,29 +73,47 @@
   <section>
     <h2>模块状态总览</h2>
     <table><thead><tr><th>模块</th><th>状态</th><th>分支 / SHA</th><th>契约同步</th><th>阻塞项</th></tr></thead>
-    <tbody><tr><td><strong>protocol</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/protocol-engine</code> @ <code>e5f6a7b8</code></td><td><span class="badge warn">rpc-core-contracts: 1.0.0 → 1.2.0</span> </td><td>—</td></tr><tr><td><strong>runtime</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>feat/runtime-device-abi</code> @ <code>13579bdf</code></td><td><span class="badge warn">runtime-abi: 1.0.0 → 1.1.0</span> </td><td>CR-0001: kRuntimeMaxDevices hardcoded to 16 instead of 20</td></tr><tr><td><strong>scheduler</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/scheduler-demux</code> @ <code>c9d0e1f2</code></td><td><span class="badge ok">OK</span></td><td>—</td></tr><tr><td><strong>transport</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/transport-pool-v2</code> @ <code>a1b2c3d4</code></td><td><span class="badge ok">OK</span></td><td>Waiting for runtime CR-0001 and protocol CR-0002 to remove compatibility shim</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><strong>protocol</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/protocol-engine</code> @ <code>e5f6a7b8</code></td><td><span class="badge warn">NEEDS_SYNC rpc-core-contracts: 1.0.0 → 1.2.0</span> </td><td>—</td></tr><tr class="filter-item"><td><strong>runtime</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>feat/runtime-device-abi</code> @ <code>13579bdf</code></td><td><span class="badge warn">NEEDS_SYNC runtime-abi: 1.0.0 → 1.1.0</span> </td><td>CR-0001: kRuntimeMaxDevices hardcoded to 16 instead of 20</td></tr><tr class="filter-item"><td><strong>scheduler</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/scheduler-demux</code> @ <code>c9d0e1f2</code></td><td><span class="badge ok">OK</span></td><td>—</td></tr><tr class="filter-item"><td><strong>transport</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/transport-pool-v2</code> @ <code>a1b2c3d4</code></td><td><span class="badge ok">OK</span></td><td>Waiting for runtime CR-0001 and protocol CR-0002 to remove compatibility shim</td></tr></tbody></table>
   </section>
 
   <section>
     <h2>跨模块 CR 看板</h2>
     <div class="kanban">
-      <div class="col"><h3>待处理 (DRAFT / OPEN)</h3><div class="card"><div class="card-top"><code>CR-0001</code><span class="badge err">P0</span></div><div class="card-title">align kRuntimeMaxDevices with SDK header (16 -&gt; 20)</div><div class="card-meta">transport → runtime · OPEN</div></div><div class="card"><div class="card-top"><code>CR-0002</code><span class="badge warn">P1</span></div><div class="card-title">propagate session_epoch and route ProtocolEngine::Send through TxGate</div><div class="card-meta">transport → protocol · OPEN</div></div></div>
+      <div class="col"><h3>待处理 (DRAFT / OPEN)</h3><div class="card filter-item"><div class="card-top"><code>CR-0001</code><span class="badge err">P0</span></div><div class="card-title">align kRuntimeMaxDevices with SDK header (16 -&gt; 20)</div><div class="card-meta">transport → runtime · OPEN</div></div><div class="card filter-item"><div class="card-top"><code>CR-0002</code><span class="badge warn">P1</span></div><div class="card-title">propagate session_epoch and route ProtocolEngine::Send through TxGate</div><div class="card-meta">transport → protocol · OPEN</div></div></div>
       <div class="col"><h3>进行中 (ACCEPTED / IMPLEMENTING / VERIFIED)</h3><p class="muted">无</p></div>
       <div class="col"><h3>已闭环 / 挂起 (RESOLVED / REJECTED / DEFERRED)</h3><p class="muted">无</p></div>
     </div>
   </section>
 
-  <section><h2>临时适配层跟踪（Temporary Shims）</h2><table><thead><tr><th>模块</th><th>关联 CR</th><th>CR 状态</th><th>路径</th><th>动作</th></tr></thead><tbody><tr><td>transport</td><td><code>CR-0002</code></td><td>OPEN</td><td><code>src/transport/compat/protocol_adapter.h</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
+  <section><h2>临时适配层跟踪（Temporary Shims）</h2><table><thead><tr><th>模块</th><th>关联 CR</th><th>CR 状态</th><th>路径</th><th>动作</th></tr></thead><tbody><tr class="filter-item"><td>transport</td><td><code>CR-0002</code></td><td>OPEN</td><td><code>src/transport/compat/protocol_adapter.h</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
 
   <section>
     <h2>公共契约注册表</h2>
     <table><thead><tr><th>契约 ID</th><th>当前版本</th><th>Owner</th><th>下游消费者</th><th>文件</th></tr></thead>
-    <tbody><tr><td><code>rpc-core-contracts</code></td><td><strong>1.2.0</strong></td><td>transport</td><td>protocol, scheduler, runtime</td><td>src/transport/include/transport_contracts.h</td></tr><tr><td><code>runtime-abi</code></td><td><strong>1.1.0</strong></td><td>transport</td><td>runtime, transport</td><td>src/runtime/include/runtime_device_abi.h</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><code>rpc-core-contracts</code></td><td><strong>1.2.0</strong></td><td>transport</td><td>protocol, scheduler, runtime</td><td>src/transport/include/transport_contracts.h</td></tr><tr class="filter-item"><td><code>runtime-abi</code></td><td><strong>1.1.0</strong></td><td>transport</td><td>runtime, transport</td><td>src/runtime/include/runtime_device_abi.h</td></tr></tbody></table>
   </section>
 
   <section>
     <h2>架构决策记录（ADR）</h2>
-    <ul><li><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> enforce single contract header and zero cross-module agent edits</li></ul>
+    <ul><li class="filter-item"><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> enforce single contract header and zero cross-module agent edits</li></ul>
   </section>
+
+<script>
+(function() {
+  var root = document.documentElement;
+  document.getElementById("themeBtn").addEventListener("click", function() {
+    root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  var input = document.getElementById("filterInput");
+  input.addEventListener("input", function() {
+    var q = input.value.trim().toLowerCase();
+    var items = document.querySelectorAll(".filter-item");
+    for (var i = 0; i < items.length; i++) {
+      var txt = (items[i].textContent || "").toLowerCase();
+      items[i].classList.toggle("hidden", q !== "" && txt.indexOf(q) === -1);
+    }
+  });
+})();
+</script>
 </body>
 </html>

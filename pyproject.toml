@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-hub"
+version = "1.1.0"
+description = "Git-native collaboration hub for multi-developer, multi-AI-agent engineering teams. Zero external dependencies."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+keywords = ["ai-agents", "multi-agent", "git", "collaboration", "monorepo", "cli", "contracts"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.scripts]
+agent-hub = "hub:main"
+
+[tool.setuptools]
+package-dir = { "" = "scripts" }
+py-modules = [
+  "_hub_model",
+  "_hub_parser",
+  "check_hub_integrity",
+  "check_ownership",
+  "generate_dashboard",
+  "generate_digest",
+  "hub",
+  "init_hub",
+  "run_demo",
+]

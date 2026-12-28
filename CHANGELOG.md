@@ -2,6 +2,20 @@
 
 All notable changes to Agent Hub are documented in this file.
 
+## [1.1.0] - 2026-12-28
+
+### Added
+- **Multi-stack presets** in `init_hub.py`: `--stack generic|web|python|go|cpp`, `--lang en|zh`, and `--install-ci github|gitlab|both`.
+- **Auto-discovery** of `agent_hub/` or `.agent_hub/` walking upward from the current working directory (`--hub` is now optional across all CLI commands).
+- **NUL-safe Git parsing** (`-z`) in `check_ownership.py` for filenames containing spaces, quotes, or non-ASCII UTF-8 characters.
+- **Interactive offline dashboard** with light/dark theme toggle, instant client-side search/filter, and EN/ZH localization.
+- **Bilingual open-source docs**: English flagship `README.md`, `README.zh-CN.md`, and `docs/QUICKSTART.md`.
+- **Second showcase example**: `examples/fullstack-webapp/` (English, TypeScript/OpenAPI monorepo) alongside `examples/distributed-rpc/` (Chinese, systems RPC).
+- **Developer ergonomics**: optional ANSI color output (`NO_COLOR` respected), `hub.py version`, `Makefile`, and PEP 621 `pyproject.toml`.
+
+### Security
+- Added `safe_resolve_under()` to reject `..` path traversal in `board_file` and `hub_root`.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
@@ -11,5 +25,4 @@ All notable changes to Agent Hub are documented in this file.
 - Integrity validator (`scripts/check_hub_integrity.py`) detecting duplicate CR IDs, contract version drift (`NEEDS_SYNC`), and resolved temporary shims (`CLEANUP_DUE`).
 - Deterministic `DIGEST.md` generator and single-file offline HTML dashboard generator.
 - Multi-IDE rule templates (Cursor, Claude Code, GitHub Copilot, AGENTS.md) and 30-second live Git demo (`scripts/run_demo.py`).
-- Generic `examples/distributed-rpc/` showcase and 14 stdlib unit tests (`tests/test_agent_hub.py`).
 - MIT license, SPDX headers, community governance docs, GitHub Actions CI, and GitLab CI configs.

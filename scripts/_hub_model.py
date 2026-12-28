@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Unified domain model and single-pass loader for Agent Hub snapshots."""
+"""Unified domain model, path-safety helpers, and single-pass loader for Agent Hub."""
 
 from __future__ import annotations
 
+import os
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,7 +21,50 @@ from _hub_parser import (
     parse_semver,
 )
 
+HUB_VERSION = "1.1.0"
 PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+
+_ANSI = {
+    "reset": "\033[0m",
+    "bold": "\033[1m",
+    "red": "\033[31m",
+    "green": "\033[32m",
+    "yellow": "\033[33m",
+    "cyan": "\033[36m",
+    "dim": "\033[2m",
+}
+
+
+def style(text: str, color: str) -> str:
+    """Apply ANSI color only on interactive terminals unless NO_COLOR is set."""
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return text
+    code = _ANSI.get(color, "")
+    return f"{code}{text}{_ANSI['reset']}" if code else text
+
+
+def safe_resolve_under(base: Path, rel: str) -> Path:
+    """Resolve a relative path and reject path traversal outside base."""
+    resolved_base = base.resolve()
+    candidate = (resolved_base / rel).resolve()
+    try:
+        candidate.relative_to(resolved_base)
+    except ValueError as exc:
+        raise ValueError(f"Path traversal detected: '{rel}' escapes '{resolved_base}'") from exc
+    return candidate
+
+
+def resolve_hub_dir(explicit: str | None = None, start: Path | None = None) -> Path:
+    """Return explicit hub directory or auto-discover agent_hub/.agent_hub walking upward."""
+    if explicit:
+        return Path(explicit).resolve()
+    cur = (start or Path.cwd()).resolve()
+    for directory in (cur, *cur.parents):
+        for candidate_name in ("agent_hub", ".agent_hub"):
+            cand = directory / candidate_name
+            if (cand / "OWNERSHIP.yaml").is_file():
+                return cand
+    return (cur / "agent_hub").resolve()
 
 
 @dataclass(frozen=True)
@@ -102,6 +147,7 @@ class HubSnapshot:
     hub_dir: str
     project: str
     hub_root: str
+    language: str = "en"
     contracts: Dict[str, ContractSpec] = field(default_factory=dict)
     modules: Dict[str, ModuleSnapshot] = field(default_factory=dict)
     crs: List[CrRecord] = field(default_factory=list)
@@ -133,9 +179,11 @@ class HubSnapshot:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "version": HUB_VERSION,
             "hub_dir": self.hub_dir,
             "project": self.project,
             "hub_root": self.hub_root,
+            "language": self.language,
             "summary": {
                 "modules": len(self.modules),
                 "contracts": len(self.contracts),
@@ -160,7 +208,7 @@ class HubSnapshot:
 def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
     """Parse and cross-validate all Agent Hub artifacts in a single pass."""
     resolved = hub_dir.resolve()
-    snap = HubSnapshot(hub_dir=str(resolved), project=resolved.name, hub_root="agent_hub")
+    snap = HubSnapshot(hub_dir=str(resolved), project=resolved.name, hub_root="agent_hub", language="en")
 
     if not resolved.is_dir():
         snap.errors.append(f"Hub directory does not exist: {resolved}")
@@ -176,6 +224,10 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                 snap.errors.append(f"OWNERSHIP.yaml missing required field '{key}'")
         snap.project = str(ownership.get("project", resolved.name))
         snap.hub_root = str(ownership.get("hub_root", "agent_hub"))
+        if ".." in Path(snap.hub_root).parts:
+            snap.errors.append(f"OWNERSHIP.yaml 'hub_root' must not contain '..': '{snap.hub_root}'")
+        lang = str(ownership.get("language", "en")).lower()
+        snap.language = lang if lang in {"en", "zh"} else "en"
         mods = ownership.get("modules", {})
         if not isinstance(mods, dict) or not mods:
             snap.errors.append("OWNERSHIP.yaml 'modules' must be a non-empty mapping")
@@ -240,10 +292,9 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
             from_mod = str(fm.get("from_module", ""))
             to_mod = str(fm.get("to_module", ""))
             res_commit = str(fm.get("resolution_commit", "")).strip()
-            if cid:
-                if cid in cr_by_id:
-                    snap.errors.append(f"Duplicate CR id '{cid}' in {cr_path.name} and {cr_by_id[cid].file_name}")
-                    continue
+            if cid and cid in cr_by_id:
+                snap.errors.append(f"Duplicate CR id '{cid}' in {cr_path.name} and {cr_by_id[cid].file_name}")
+                continue
             if st not in VALID_CR_STATUS:
                 snap.errors.append(f"{cr_path.name}: invalid status '{st}'")
             if pr not in VALID_PRIORITIES:
@@ -278,7 +329,12 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
         if not isinstance(cfg, dict):
             continue
         board_rel = str(cfg.get("board_file", f"board/{mod}.yaml"))
-        board_file = resolved / board_rel
+        try:
+            board_file = safe_resolve_under(resolved, board_rel)
+        except ValueError as exc:
+            snap.errors.append(f"OWNERSHIP.yaml module '{mod}': {exc}")
+            continue
+
         if not board_file.is_file():
             snap.errors.append(f"Missing board file for module '{mod}': {board_file}")
             snap.modules[mod] = ModuleSnapshot(
@@ -289,8 +345,8 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                 board_file=board_rel,
                 board_present=False,
                 status="MISSING_BOARD",
-                branch="—",
-                head_sha="—",
+                branch="-",
+                head_sha="-",
                 summary="",
                 consumed_contracts={},
                 blockers=[],

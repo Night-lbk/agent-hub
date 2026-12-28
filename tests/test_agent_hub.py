@@ -297,6 +297,99 @@ class TestAgentHub(unittest.TestCase):
         d = snap.to_dict()
         self.assertEqual(d["summary"]["active_high_crs"], 2)
 
+    def test_nul_safe_git_parsing_spaces_and_utf8(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        tricky = repo / "src" / "beta" / "file with spaces 中文.h"
+        tricky.write_text("// tricky\n", encoding="utf-8")
+        wt = _run_py(hub_py, ["check", "--hub", "agent_hub", "--working-tree"], cwd=repo)
+        self.assertEqual(wt.returncode, 1)
+        self.assertIn("file with spaces 中文.h", wt.stdout)
+        _git(repo, "add", str(tricky.relative_to(repo)))
+        sg = _run_py(hub_py, ["check", "--hub", "agent_hub", "--staged"], cwd=repo)
+        self.assertEqual(sg.returncode, 1)
+        self.assertIn("file with spaces 中文.h", sg.stdout)
+        _git(repo, "checkout", "-b", "feat/tricky")
+        _git(repo, "commit", "-m", "add tricky file")
+        gb = _run_py(hub_py, ["check", "--hub", "agent_hub", "--git-base", "main"], cwd=repo)
+        self.assertEqual(gb.returncode, 1)
+        self.assertIn("file with spaces 中文.h", gb.stdout)
+
+    def test_hub_auto_discovery_from_subdirectory(self) -> None:
+        repo = self._init_git_hub_repo()
+        sub = repo / "src" / "alpha" / "nested"
+        sub.mkdir(parents=True)
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        st = _run_py(hub_py, ["status", "--module", "alpha"], cwd=sub)
+        self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+        self.assertIn("ut-proj Status Brief", st.stdout)
+
+    def test_stack_presets_and_install_ci(self) -> None:
+        repo = self.tmp / "web-repo"
+        repo.mkdir()
+        proc = _run_py(
+            SCRIPTS_DIR / "init_hub.py",
+            [
+                "--target",
+                str(repo),
+                "--project",
+                "my-web",
+                "--modules",
+                "frontend,backend",
+                "--stack",
+                "web",
+                "--lang",
+                "en",
+                "--install-ci",
+                "both",
+            ],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        own = (repo / "agent_hub" / "OWNERSHIP.yaml").read_text(encoding="utf-8")
+        self.assertIn("packages/frontend/**", own)
+        self.assertIn("packages/contracts/**", own)
+        self.assertTrue((repo / ".github" / "workflows" / "agent-hub.yml").is_file())
+        self.assertTrue((repo / ".gitlab-ci.yml").is_file())
+
+    def test_bilingual_digest_and_interactive_dashboard(self) -> None:
+        hub_py = SCRIPTS_DIR / "hub.py"
+        en_dig = self.tmp / "digest_en.md"
+        zh_dig = self.tmp / "digest_zh.md"
+        self.assertEqual(_run_py(hub_py, ["digest", "--hub", str(HUB_ROOT / "examples" / "fullstack-webapp"), "--out", str(en_dig)]).returncode, 0)
+        self.assertEqual(_run_py(hub_py, ["digest", "--hub", str(HUB_ROOT / "examples" / "distributed-rpc"), "--out", str(zh_dig)]).returncode, 0)
+        self.assertIn("## 1. Shared Contracts", en_dig.read_text(encoding="utf-8"))
+        self.assertIn("## 1. 公共契约当前版本", zh_dig.read_text(encoding="utf-8"))
+
+        en_dash = self.tmp / "dash_en.html"
+        self.assertEqual(_run_py(hub_py, ["dashboard", "--hub", str(HUB_ROOT / "examples" / "fullstack-webapp"), "--out", str(en_dash)]).returncode, 0)
+        html_txt = en_dash.read_text(encoding="utf-8")
+        self.assertIn('id="filterInput"', html_txt)
+        self.assertIn('id="themeBtn"', html_txt)
+        self.assertIn('lang="en"', html_txt)
+
+    def test_path_traversal_rejected_in_board_file(self) -> None:
+        from _hub_model import load_hub_snapshot
+
+        bad_hub = self.tmp / "evil_hub"
+        bad_hub.mkdir()
+        (bad_hub / "contracts").mkdir()
+        (bad_hub / "OWNERSHIP.yaml").write_text(
+            'version: "1"\nproject: "evil"\nhub_root: "agent_hub"\nmodules:\n  a:\n    agent_id: "a"\n    owners: ["@a"]\n    write_paths: ["src/a/**"]\n    board_file: "../../etc/passwd"\n',
+            encoding="utf-8",
+        )
+        (bad_hub / "contracts" / "REGISTRY.yaml").write_text('version: "1"\ncontracts: {}\n', encoding="utf-8")
+        snap = load_hub_snapshot(bad_hub)
+        self.assertTrue(any("Path traversal detected" in e for e in snap.errors))
+
+    def test_both_showcase_examples_and_version(self) -> None:
+        hub_py = SCRIPTS_DIR / "hub.py"
+        ver = _run_py(hub_py, ["version"])
+        self.assertEqual(ver.returncode, 0)
+        self.assertIn("1.1.0", ver.stdout)
+        for ex in ("fullstack-webapp", "distributed-rpc"):
+            chk = _run_py(hub_py, ["check", "--hub", str(HUB_ROOT / "examples" / ex)])
+            self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

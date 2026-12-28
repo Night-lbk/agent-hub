@@ -15,6 +15,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from _hub_model import resolve_hub_dir, style  # noqa: E402
 from _hub_parser import HubParseError, load_yaml_file, matches_any  # noqa: E402
 
 
@@ -31,67 +32,83 @@ def _detect_git_module(repo: Path) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _parse_name_status(stdout: str) -> List[Tuple[str, str]]:
+def _parse_name_status_nul(data: bytes) -> List[Tuple[str, str]]:
+    """Parse `git diff --name-status -z` safely (handles spaces, quotes, UTF-8)."""
+    tokens = data.decode("utf-8", errors="surrogateescape").split("\0")
     entries: List[Tuple[str, str]] = []
-    for line in stdout.splitlines():
-        if not line.strip():
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if not tok:
+            idx += 1
             continue
-        parts = line.split("\t")
-        status = parts[0].strip()
-        if status.startswith("R") and len(parts) >= 3:
-            entries.append(("D", _normalize(parts[1])))
-            entries.append(("A", _normalize(parts[2])))
-        elif len(parts) >= 2:
-            entries.append((status[0], _normalize(parts[1])))
+        code = tok[0]
+        if code in {"R", "C"} and idx + 2 < len(tokens):
+            old_path = _normalize(tokens[idx + 1])
+            new_path = _normalize(tokens[idx + 2])
+            if code == "R":
+                entries.append(("D", old_path))
+            entries.append(("A", new_path))
+            idx += 3
+        elif idx + 1 < len(tokens):
+            entries.append((code, _normalize(tokens[idx + 1])))
+            idx += 2
+        else:
+            break
     return entries
 
 
 def _git_changed_entries(repo: Path, base_ref: str) -> List[Tuple[str, str]]:
     proc = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-status", f"{base_ref}...HEAD"],
+        ["git", "-C", str(repo), "diff", "--name-status", "-z", f"{base_ref}...HEAD"],
         capture_output=True,
-        text=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"git diff failed ({proc.returncode}): {proc.stderr.strip()}")
-    return _parse_name_status(proc.stdout)
+        raise RuntimeError(f"git diff failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return _parse_name_status_nul(proc.stdout)
 
 
 def _git_staged_entries(repo: Path) -> List[Tuple[str, str]]:
     proc = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--cached", "--name-status"],
+        ["git", "-C", str(repo), "diff", "--cached", "--name-status", "-z"],
         capture_output=True,
-        text=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"git diff --cached failed ({proc.returncode}): {proc.stderr.strip()}")
-    return _parse_name_status(proc.stdout)
+        raise RuntimeError(f"git diff --cached failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return _parse_name_status_nul(proc.stdout)
 
 
 def _git_working_tree_entries(repo: Path) -> List[Tuple[str, str]]:
     proc = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "-uall"],
+        ["git", "-C", str(repo), "status", "--porcelain", "-z", "-uall"],
         capture_output=True,
-        text=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"git status failed ({proc.returncode}): {proc.stderr.strip()}")
+        raise RuntimeError(f"git status failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()}")
+    tokens = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
     entries: List[Tuple[str, str]] = []
-    for line in proc.stdout.splitlines():
-        if len(line) < 4:
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if len(tok) < 4:
+            idx += 1
             continue
-        xy = line[:2]
-        path_part = line[3:].strip()
-        if " -> " in path_part:
-            old_p, new_p = path_part.split(" -> ", 1)
-            entries.append(("D", _normalize(old_p)))
-            entries.append(("A", _normalize(new_p)))
-        elif xy == "??":
-            entries.append(("A", _normalize(path_part)))
-        elif "D" in xy:
-            entries.append(("D", _normalize(path_part)))
+        xy = tok[:2]
+        path_part = _normalize(tok[3:])
+        if ("R" in xy or "C" in xy) and idx + 1 < len(tokens):
+            old_part = _normalize(tokens[idx + 1])
+            if "R" in xy:
+                entries.append(("D", old_part))
+            entries.append(("A", path_part))
+            idx += 2
         else:
-            entries.append(("M", _normalize(path_part)))
+            if xy == "??":
+                entries.append(("A", path_part))
+            elif "D" in xy:
+                entries.append(("D", path_part))
+            else:
+                entries.append(("M", path_part))
+            idx += 1
     return entries
 
 
@@ -224,23 +241,23 @@ def run_ownership_check(
 
 def print_ownership_report(result: dict) -> None:
     if result.get("status") == "ERROR":
-        print(f"[ERROR] {result.get('error')}", file=sys.stderr)
+        print(f"{style('[ERROR]', 'red')} {result.get('error')}", file=sys.stderr)
         return
     mod = result["module"]
-    print(f"=== Ownership Check: module='{mod}' ({result['entries_count']} entries) ===")
+    print(style(f"=== Ownership Check: module='{mod}' ({result['entries_count']} entries) ===", "bold"))
     if result["governance_hits"]:
-        print("[GOVERNANCE_APPROVAL_REQUIRED] Modified governance files:")
+        print(style("[GOVERNANCE_APPROVAL_REQUIRED]", "yellow") + " Modified governance files:")
         for fpath in result["governance_hits"]:
             print(f"  - {fpath}")
         print("  Action: obtain Human Architect approval before merging governance changes.")
     if result["contract_hits"]:
-        print("[CONTRACT_APPROVAL_REQUIRED] Modified contract files:")
+        print(style("[CONTRACT_APPROVAL_REQUIRED]", "yellow") + " Modified contract files:")
         for hit in result["contract_hits"]:
             cons = ", ".join(hit["consumers"]) if hit["consumers"] else "(check REGISTRY.yaml)"
             print(f"  - {hit['file']}  | affected consumers: {cons}")
         print("  Action: bump contracts/REGISTRY.yaml SemVer and obtain Contract Architect + Consumer approval.")
     if result["violations"]:
-        print("[VIOLATION] Out-of-boundary modifications detected:")
+        print(style("[VIOLATION]", "red") + " Out-of-boundary modifications detected:")
         for v in result["violations"]:
             print(f"  - {v['file']}  | {v['reason']}")
         print(
@@ -249,17 +266,17 @@ def print_ownership_report(result: dict) -> None:
         )
         return
     if result["strict_contracts"] and result["contract_hits"]:
-        print("[FAIL] --strict-contracts enabled and contract files were modified.")
+        print(style("[FAIL]", "red") + " --strict-contracts enabled and contract files were modified.")
         return
     if result["strict_governance"] and result["governance_hits"]:
-        print("[FAIL] --strict-governance enabled and governance files were modified.")
+        print(style("[FAIL]", "red") + " --strict-governance enabled and governance files were modified.")
         return
-    print("[PASS] No out-of-boundary edits found.")
+    print(style("[PASS]", "green") + " No out-of-boundary edits found.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify module write ownership for changed files.")
-    parser.add_argument("--hub", required=True, help="Path to agent_hub directory")
+    parser.add_argument("--hub", help="Path to agent_hub directory (auto-discovered if omitted)")
     parser.add_argument("--module", help="Module name declared in OWNERSHIP.yaml (default: git config agent.module)")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--files", help="Comma-separated list of changed repo-relative file paths")
@@ -273,7 +290,7 @@ def main() -> int:
     args = parser.parse_args()
 
     rc, result = run_ownership_check(
-        Path(args.hub),
+        resolve_hub_dir(args.hub),
         args.module,
         files=args.files,
         git_base=args.git_base,

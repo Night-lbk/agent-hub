@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Initialize a standalone agent_hub/ workspace inside any target repository."""
+"""Initialize a standalone agent_hub/ workspace inside any repository with stack presets."""
 
 from __future__ import annotations
 
@@ -12,10 +12,19 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = SCRIPT_DIR.parent / "templates"
+
+STACK_PRESETS: Dict[str, Tuple[List[str], str, List[str]]] = {
+    # stack -> (contract_paths, primary_contract_file, write_path_templates)
+    "generic": (["src/contracts/**"], "src/contracts/core_contracts.h", ["src/{mod}/**", "test/{mod}/**"]),
+    "web": (["packages/contracts/**"], "packages/contracts/openapi.yaml", ["packages/{mod}/**"]),
+    "python": (["src/contracts/**"], "src/contracts/interfaces.py", ["src/{mod}/**", "tests/{mod}/**"]),
+    "go": (["pkg/contracts/**"], "pkg/contracts/contracts.go", ["internal/{mod}/**", "pkg/{mod}/**"]),
+    "cpp": (["src/contracts/**"], "src/contracts/core_contracts.h", ["src/{mod}/**", "test/{mod}/**"]),
+}
 
 PRE_PUSH_HOOK = """#!/usr/bin/env bash
 set -euo pipefail
@@ -28,7 +37,7 @@ fi
 HUB_NAME="__HUB_NAME__"
 BASE="${AGENT_HUB_BASE:-origin/main}"
 if ! git rev-parse --verify "$BASE" >/dev/null 2>&1; then
-  for cand in origin/main origin/develop main master; do
+  for cand in origin/develop main master; do
     if git rev-parse --verify "$cand" >/dev/null 2>&1; then
       BASE="$cand"
       break
@@ -45,6 +54,59 @@ fi
 python3 "${HUB_NAME}/scripts/check_hub_integrity.py" --hub "${HUB_NAME}"
 """
 
+GITHUB_CI_TEMPLATE = """name: Agent Hub Gate
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+jobs:
+  agent-hub-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check Agent Hub integrity
+        run: python3 __HUB_NAME__/scripts/check_hub_integrity.py --hub __HUB_NAME__
+      - name: Check module ownership (set MODULE_NAME repository variable or PR label)
+        if: github.event_name == 'pull_request' && env.MODULE_NAME != ''
+        env:
+          MODULE_NAME: ${{ vars.MODULE_NAME }}
+        run: |
+          python3 __HUB_NAME__/scripts/check_ownership.py \\
+            --hub __HUB_NAME__ \\
+            --module "$MODULE_NAME" \\
+            --git-base "origin/${{ github.base_ref }}"
+"""
+
+GITLAB_CI_TEMPLATE = """stages:
+  - agent_hub_gate
+
+agent_hub_integrity:
+  stage: agent_hub_gate
+  image: python:3.11-slim
+  script:
+    - python3 __HUB_NAME__/scripts/check_hub_integrity.py --hub __HUB_NAME__
+
+agent_hub_ownership:
+  stage: agent_hub_gate
+  image: python:3.11-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - MODULE="${MODULE_NAME:-$(echo "$CI_COMMIT_REF_NAME" | sed -n 's|^feat/\\([a-zA-Z0-9_-]*\\).*|\\1|p')}"
+    - |
+      if [ -n "$MODULE" ]; then
+        python3 __HUB_NAME__/scripts/check_ownership.py \\
+          --hub __HUB_NAME__ \\
+          --module "$MODULE" \\
+          --git-base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      fi
+"""
+
 
 def _append_marker_block(path: Path, marker: str, content: str) -> None:
     if path.exists():
@@ -57,37 +119,53 @@ def _append_marker_block(path: Path, marker: str, content: str) -> None:
 
 
 def _install_ide_rules(target_root: Path, hub_name: str) -> None:
-    # 1. Cursor .mdc rule
     cursor_tmpl = TEMPLATES_DIR / "ide" / "cursor-agent-hub.mdc"
     if cursor_tmpl.is_file():
         cursor_dst = target_root / ".cursor" / "rules" / "agent-hub.mdc"
         cursor_dst.parent.mkdir(parents=True, exist_ok=True)
-        txt = cursor_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name)
-        cursor_dst.write_text(txt, encoding="utf-8")
+        cursor_dst.write_text(cursor_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name), encoding="utf-8")
 
-    # 2. Claude Code CLAUDE.md block
     claude_tmpl = TEMPLATES_DIR / "ide" / "claude-md-snippet.md"
     if claude_tmpl.is_file():
-        txt = claude_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name)
-        _append_marker_block(target_root / "CLAUDE.md", "<!-- agent-hub-rules -->", txt)
+        _append_marker_block(
+            target_root / "CLAUDE.md",
+            "<!-- agent-hub-rules -->",
+            claude_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name),
+        )
 
-    # 3. GitHub Copilot instructions block
     copilot_tmpl = TEMPLATES_DIR / "ide" / "copilot-instructions-snippet.md"
     if copilot_tmpl.is_file():
         copilot_dst = target_root / ".github" / "copilot-instructions.md"
         copilot_dst.parent.mkdir(parents=True, exist_ok=True)
-        txt = copilot_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name)
-        _append_marker_block(copilot_dst, "<!-- agent-hub-rules -->", txt)
+        _append_marker_block(
+            copilot_dst,
+            "<!-- agent-hub-rules -->",
+            copilot_tmpl.read_text(encoding="utf-8").replace("agent_hub", hub_name),
+        )
 
-    # 4. Root AGENTS.md pointer (compatible with Antigravity / Codex)
     pointer = (
         "<!-- agent-hub-rules -->\n"
         "## Multi-Agent Collaboration Rules\n\n"
         f"Before editing code in this repository, read `{hub_name}/AGENTS.md`, "
         f"`{hub_name}/OWNERSHIP.yaml`, and `{hub_name}/board/DIGEST.md`.\n"
-        f"Use `python3 {hub_name}/scripts/hub.py status --hub {hub_name}` to check pending CRs and contract drift.\n"
+        f"Run `python3 {hub_name}/scripts/hub.py status` to inspect pending CRs and contract drift.\n"
     )
     _append_marker_block(target_root / "AGENTS.md", "<!-- agent-hub-rules -->", pointer)
+
+
+def _install_ci(target_root: Path, hub_name: str, provider: str) -> None:
+    if provider in {"github", "both"}:
+        gh_path = target_root / ".github" / "workflows" / "agent-hub.yml"
+        gh_path.parent.mkdir(parents=True, exist_ok=True)
+        gh_path.write_text(GITHUB_CI_TEMPLATE.replace("__HUB_NAME__", hub_name), encoding="utf-8")
+        print(f"[OK] Installed GitHub Actions workflow at {gh_path}")
+    if provider in {"gitlab", "both"}:
+        gl_path = target_root / ".gitlab-ci.yml"
+        if gl_path.exists():
+            print(f"[WARN] {gl_path} already exists; skipping overwrite")
+        else:
+            gl_path.write_text(GITLAB_CI_TEMPLATE.replace("__HUB_NAME__", hub_name), encoding="utf-8")
+            print(f"[OK] Installed GitLab/GitCode CI config at {gl_path}")
 
 
 def _install_git_hook(target_root: Path, hub_name: str) -> bool:
@@ -97,8 +175,7 @@ def _install_git_hook(target_root: Path, hub_name: str) -> bool:
     hook_path = git_dir / "hooks" / "pre-push"
     hook_path.parent.mkdir(parents=True, exist_ok=True)
     hook_path.write_text(PRE_PUSH_HOOK.replace("__HUB_NAME__", hub_name), encoding="utf-8")
-    mode = hook_path.stat().st_mode
-    hook_path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    hook_path.chmod(hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return True
 
 
@@ -106,15 +183,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Bootstrap agent_hub/ in a target repository.")
     parser.add_argument("--target", required=True, help="Target repository root directory")
     parser.add_argument("--project", required=True, help="Project name")
-    parser.add_argument("--modules", required=True, help="Comma-separated module names (e.g. transport,protocol,scheduler,runtime)")
+    parser.add_argument("--modules", required=True, help="Comma-separated module names (e.g. frontend,backend,worker)")
     parser.add_argument("--hub-name", default="agent_hub", help="Subdirectory name (default: agent_hub)")
+    parser.add_argument("--stack", choices=sorted(STACK_PRESETS.keys()), default="generic", help="Tech-stack path preset")
+    parser.add_argument("--lang", choices=["en", "zh"], default="en", help="Default language for DIGEST/DASHBOARD")
     parser.add_argument("--force", action="store_true", help="Overwrite existing hub directory contents")
     parser.add_argument("--install-hook", action="store_true", help="Install executable .git/hooks/pre-push guard")
-    parser.add_argument(
-        "--install-ide-rules",
-        action="store_true",
-        help="Install IDE rule files (AGENTS.md, .cursor/rules/agent-hub.mdc, CLAUDE.md, copilot-instructions.md)",
-    )
+    parser.add_argument("--install-ide-rules", action="store_true", help="Install IDE rule files for AI coding tools")
+    parser.add_argument("--install-ci", choices=["github", "gitlab", "both"], help="Generate CI gate workflow files")
     parser.add_argument("--module-me", help="Set local git config agent.module to your module name")
     args = parser.parse_args()
 
@@ -133,6 +209,7 @@ def main() -> int:
         (hub_dir / sub).mkdir(parents=True, exist_ok=True)
 
     today = date.today().isoformat()
+    contract_paths, contract_file, write_templates = STACK_PRESETS[args.stack]
 
     shutil.copy2(TEMPLATES_DIR / "AGENTS.md", hub_dir / "AGENTS.md")
     shutil.copy2(TEMPLATES_DIR / "RFC_CR_TEMPLATE.md", hub_dir / "rfc" / "TEMPLATE.md")
@@ -159,19 +236,25 @@ def main() -> int:
         'version: "1"',
         f'project: "{args.project}"',
         f'hub_root: "{args.hub_name}"',
+        f'language: "{args.lang}"',
         "",
         "contract_paths:",
-        '  - "src/contracts/**"',
-        "",
-        "shared_paths:",
-        f'  - "{args.hub_name}/rfc/**"',
-        f'  - "{args.hub_name}/decisions/**"',
-        "",
-        "contract_architects:",
-        '  - "@architect"',
-        "",
-        "modules:",
     ]
+    for cp in contract_paths:
+        own_lines.append(f'  - "{cp}"')
+    own_lines.extend(
+        [
+            "",
+            "shared_paths:",
+            f'  - "{args.hub_name}/rfc/**"',
+            f'  - "{args.hub_name}/decisions/**"',
+            "",
+            "contract_architects:",
+            '  - "@architect"',
+            "",
+            "modules:",
+        ]
+    )
     for mod in modules:
         own_lines.extend(
             [
@@ -179,8 +262,12 @@ def main() -> int:
                 f'    agent_id: "{mod}-agent"',
                 f'    owners: ["@{mod}-owner"]',
                 "    write_paths:",
-                f'      - "src/{mod}/**"',
-                f'      - "test/{mod}/**"',
+            ]
+        )
+        for wt in write_templates:
+            own_lines.append(f'      - "{wt.format(mod=mod)}"')
+        own_lines.extend(
+            [
                 "    readonly_deps: []",
                 f'    board_file: "board/{mod}.yaml"',
                 "    approval_required: true",
@@ -197,7 +284,7 @@ def main() -> int:
         '    current_version: "1.0.0"',
         '    owner: "architect"',
         "    files:",
-        '      - "src/contracts/core_contracts.h"',
+        f'      - "{contract_file}"',
         f"    consumers: [{consumers_inline}]",
         '    verify_cmd: ""',
         '    summary: "Shared cross-module interfaces and ABI assertions"',
@@ -240,6 +327,9 @@ def main() -> int:
         _install_ide_rules(target_root, args.hub_name)
         print(f"[OK] Installed IDE rule files under {target_root}")
 
+    if args.install_ci:
+        _install_ci(target_root, args.hub_name, args.install_ci)
+
     if args.install_hook:
         if _install_git_hook(target_root, args.hub_name):
             print(f"[OK] Installed git pre-push hook at {target_root / '.git/hooks/pre-push'}")
@@ -256,7 +346,7 @@ def main() -> int:
         else:
             print(f"[WARN] {target_root} is not a git repo; skipped --module-me")
 
-    print(f"[OK] Bootstrapped Agent Hub at {hub_dir} with modules: {', '.join(modules)}")
+    print(f"[OK] Bootstrapped Agent Hub ({args.stack}, lang={args.lang}) at {hub_dir} with modules: {', '.join(modules)}")
     return 0
 
 

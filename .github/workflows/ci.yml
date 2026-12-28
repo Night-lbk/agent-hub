@@ -18,11 +18,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Byte-compile scripts and tests
+        run: python3 -m py_compile scripts/*.py tests/*.py
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Run 30-second live workflow demo
         run: python3 scripts/run_demo.py
-      - name: Check example hub integrity and JSON output
+      - name: Validate both showcase examples (EN & ZH)
         run: |
+          python3 scripts/check_hub_integrity.py --hub examples/fullstack-webapp
           python3 scripts/check_hub_integrity.py --hub examples/distributed-rpc
+          python3 scripts/hub.py status --hub examples/fullstack-webapp --json >/dev/null
           python3 scripts/hub.py status --hub examples/distributed-rpc --json >/dev/null

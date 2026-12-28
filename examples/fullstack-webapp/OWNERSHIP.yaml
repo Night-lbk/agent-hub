@@ -1,0 +1,42 @@
+version: "1"
+project: "fullstack-webapp-demo"
+hub_root: "agent_hub"
+language: "en"
+
+contract_paths:
+  - "packages/contracts/**"
+
+shared_paths:
+  - "agent_hub/rfc/**"
+  - "agent_hub/decisions/**"
+
+contract_architects:
+  - "@platform-lead"
+
+modules:
+  frontend:
+    agent_id: "frontend-agent"
+    owners: ["@frontend-team"]
+    write_paths:
+      - "packages/frontend/**"
+    readonly_deps: ["backend"]
+    board_file: "board/frontend.yaml"
+    approval_required: true
+
+  backend:
+    agent_id: "backend-agent"
+    owners: ["@backend-team"]
+    write_paths:
+      - "packages/backend/**"
+    readonly_deps: ["worker"]
+    board_file: "board/backend.yaml"
+    approval_required: true
+
+  worker:
+    agent_id: "worker-agent"
+    owners: ["@worker-team"]
+    write_paths:
+      - "packages/worker/**"
+    readonly_deps: []
+    board_file: "board/worker.yaml"
+    approval_required: true

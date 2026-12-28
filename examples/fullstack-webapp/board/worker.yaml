@@ -1,0 +1,17 @@
+module: "worker"
+agent_id: "worker-agent"
+branch: "fix/payment-retry-queue"
+head_sha: "77a3c8d2"
+status: "BLOCKED"
+updated_at: "2026-12-28"
+summary: "Retry queue deployed in staging; implementing CR-0002 deduplication."
+provided_interfaces:
+  - "PaymentJobConsumer"
+consumed_contracts:
+  shared-ts-types: "1.1.0"
+temporary_shims: {}
+blockers:
+  - "CR-0002 P0 idempotency check pending"
+related_crs: ["CR-0002"]
+next_steps:
+  - "Upgrade shared-ts-types to 1.2.0 and resolve CR-0002"

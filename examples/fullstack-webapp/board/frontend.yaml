@@ -1,0 +1,21 @@
+module: "frontend"
+agent_id: "frontend-agent"
+branch: "feat/orders-infinite-scroll"
+head_sha: "4f2a9c11"
+status: "ACTIVE"
+updated_at: "2026-12-28"
+summary: "Orders table UI ready; waiting for cursor pagination endpoint from backend."
+provided_interfaces:
+  - "OrdersTable"
+  - "useOrdersQuery"
+consumed_contracts:
+  openapi-v1: "1.2.0"
+  shared-ts-types: "1.2.0"
+temporary_shims:
+  CR-0001: "packages/frontend/src/compat/ordersCursorShim.ts"
+blockers:
+  - "Waiting for backend CR-0001 cursor pagination field"
+related_crs: ["CR-0001"]
+next_steps:
+  - "Sync openapi-v1 to 1.3.0 after reviewing breaking changes"
+  - "Remove ordersCursorShim.ts once CR-0001 is RESOLVED"
