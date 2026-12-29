@@ -387,7 +387,7 @@ class TestAgentHub(unittest.TestCase):
         hub_py = SCRIPTS_DIR / "hub.py"
         ver = _run_py(hub_py, ["version"])
         self.assertEqual(ver.returncode, 0)
-        self.assertIn("1.3.0", ver.stdout)
+        self.assertIn("1.3.1", ver.stdout)
         for ex in ("fullstack-webapp", "modular-service"):
             chk = _run_py(hub_py, ["check", "--hub", str(HUB_ROOT / "examples" / ex)])
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
@@ -677,6 +677,49 @@ class TestAgentHub(unittest.TestCase):
         self.assertIn("TARGET BRANCH MISMATCH", brief.stdout)
         self.assertIn("MUST REBASE `--onto` TO STRIP", brief.stdout)
         self.assertIn("deadbeef", brief.stdout)
+
+    def test_skill_package_and_installation(self) -> None:
+        skill_root = HUB_ROOT / "skills" / "agent-hub"
+        skill_md = skill_root / "SKILL.md"
+        self.assertTrue(skill_md.is_file())
+        fm, _ = load_frontmatter(skill_md)
+        self.assertEqual(fm.get("name"), "agent-hub")
+        self.assertTrue(str(fm.get("description", "")).strip())
+        self.assertTrue((skill_root / "references" / "cli-reference.md").is_file())
+        self.assertTrue((skill_root / "references" / "collaboration-playbook.md").is_file())
+        for p in sorted(skill_root.rglob("*.md")):
+            for idx, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+                self.assertEqual(line, line.rstrip(), f"Trailing whitespace at {p.name}:{idx}")
+
+        # --install-ide-rules automatically installs both skill locations and doctor reports OK
+        repo = self._init_git_hub_repo()
+        self.assertTrue((repo / ".agents" / "skills" / "agent-hub" / "SKILL.md").is_file())
+        self.assertTrue((repo / ".claude" / "skills" / "agent-hub" / "SKILL.md").is_file())
+        doc = _run_py(repo / "agent_hub" / "scripts" / "hub.py", ["doctor", "--hub", "agent_hub", "--repo", "."], cwd=repo)
+        self.assertEqual(doc.returncode, 0, doc.stdout + doc.stderr)
+        self.assertIn("[OK] agent_skill:", doc.stdout)
+
+        # Standalone --install-skill with custom --hub-name rewrites paths without creating CLAUDE.md
+        solo = self.tmp / "skill-only-repo"
+        solo.mkdir()
+        res = _run_py(
+            SCRIPTS_DIR / "init_hub.py",
+            [
+                "--target",
+                str(solo),
+                "--project",
+                "solo-proj",
+                "--modules",
+                "api,worker",
+                "--hub-name",
+                ".agent_hub",
+                "--install-skill",
+            ],
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        installed_skill = (solo / ".agents" / "skills" / "agent-hub" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(".agent_hub/scripts/hub.py", installed_skill)
+        self.assertFalse((solo / "CLAUDE.md").exists())
 
 
 if __name__ == "__main__":

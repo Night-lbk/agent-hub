@@ -2,6 +2,13 @@
 
 All notable changes to Agent Hub are documented in this file.
 
+## [1.3.1] - 2026-12-29
+
+### Added
+- **Portable Agent Skill (`skills/agent-hub/`)**: added `SKILL.md` plus progressive-disclosure `references/cli-reference.md` and `references/collaboration-playbook.md` so any compatible AI agent can load the skill and run the full Agent Hub workflow out of the box.
+- **Automatic skill installation**: `init_hub.py --install-skill` (and automatically with `--install-ide-rules`) installs the skill into `.agents/skills/agent-hub/` and `.claude/skills/agent-hub/`, rewriting `agent_hub/` references when using a custom `--hub-name`.
+- **Skill check in `hub.py doctor`**: verifies whether `.agents/skills/agent-hub/SKILL.md` or `.claude/skills/agent-hub/SKILL.md` is installed.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

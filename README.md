@@ -119,16 +119,18 @@ Optional: install the `agent-hub` CLI globally in editable mode (`pip install -e
 
 ---
 
-## Works With Every AI Coding Tool
+## Works With Every AI Coding Tool (Including Plug-and-Play Agent Skill)
 
-`init --install-ide-rules` generates native configuration files without overwriting your existing docs:
+`init --install-ide-rules` generates native configuration files **and** installs the portable **`agent-hub` skill** without overwriting your existing docs:
 
 | AI Tool | File Generated |
 |---|---|
+| **Antigravity / Codex / Agent Skills** | `.agents/skills/agent-hub/SKILL.md` + root `AGENTS.md` |
+| **Claude Code** | `.claude/skills/agent-hub/SKILL.md` + `CLAUDE.md` (marked section appended safely) |
 | **Cursor** | `.cursor/rules/agent-hub.mdc` (`alwaysApply: true`) |
-| **Claude Code** | `CLAUDE.md` (marked section appended safely) |
 | **GitHub Copilot** | `.github/copilot-instructions.md` |
-| **Codex / Antigravity / Windsurf / Aider / Cline** | Root `AGENTS.md` pointing to `agent_hub/AGENTS.md` |
+
+To install **only** the skill into an existing repo, pass `--install-skill` (or copy [`skills/agent-hub/`](skills/agent-hub/SKILL.md) into `.agents/skills/agent-hub/`, `.claude/skills/agent-hub/`, or your global `~/.gemini/config/skills/agent-hub/` / `~/.claude/skills/agent-hub/` directory). Any agent that reads `SKILL.md` immediately knows the full 4-phase workflow, CLI flags, guardrails, and diagnostic codes.
 
 ---
 

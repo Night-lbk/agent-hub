@@ -25,7 +25,7 @@ from _hub_parser import (
     parse_semver,
 )
 
-HUB_VERSION = "1.3.0"
+HUB_VERSION = "1.3.1"
 PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
 

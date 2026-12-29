@@ -190,6 +190,24 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         checks.append({"name": "git_repo", "status": "WARN", "detail": f"{repo_dir} is not a git repo"})
 
+    skill_paths = [
+        p
+        for p in (
+            repo_dir / ".agents" / "skills" / "agent-hub" / "SKILL.md",
+            repo_dir / ".claude" / "skills" / "agent-hub" / "SKILL.md",
+        )
+        if p.is_file()
+    ]
+    checks.append(
+        {
+            "name": "agent_skill",
+            "status": "OK" if skill_paths else "WARN",
+            "detail": ", ".join(str(p.relative_to(repo_dir)) for p in skill_paths)
+            if skill_paths
+            else "not installed (init --install-skill)",
+        }
+    )
+
     rc, snap = run_integrity_check(hub_dir, strict=False)
     if snap.default_base_branch and (repo_dir / ".git").is_dir():
         base_ok = bool(

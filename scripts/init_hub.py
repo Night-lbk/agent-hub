@@ -16,6 +16,7 @@ from typing import Dict, List, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = SCRIPT_DIR.parent / "templates"
+SKILLS_DIR = SCRIPT_DIR.parent / "skills" / "agent-hub"
 
 STACK_PRESETS: Dict[str, Tuple[List[str], str, List[str]]] = {
     # stack -> (contract_paths, primary_contract_file, write_path_templates)
@@ -157,9 +158,30 @@ def _install_ide_rules(target_root: Path, hub_name: str) -> None:
         "## Multi-Agent Collaboration Rules\n\n"
         f"Before editing code in this repository, read `{hub_name}/AGENTS.md`, "
         f"`{hub_name}/OWNERSHIP.yaml`, and `{hub_name}/board/DIGEST.md`.\n"
-        f"Run `python3 {hub_name}/scripts/hub.py status` to inspect pending CRs and contract drift.\n"
+        f"Run `python3 -B {hub_name}/scripts/hub.py status` to inspect pending CRs and contract drift.\n"
     )
     _append_marker_block(target_root / "AGENTS.md", "<!-- agent-hub-rules -->", pointer)
+
+
+def _install_skill(target_root: Path, hub_name: str) -> List[Path]:
+    """Install the portable agent-hub skill into .agents/skills/ and .claude/skills/."""
+    installed: List[Path] = []
+    if not SKILLS_DIR.is_dir():
+        return installed
+    for root_rel in (Path(".agents/skills/agent-hub"), Path(".claude/skills/agent-hub")):
+        dst_dir = target_root / root_rel
+        for src_file in sorted(SKILLS_DIR.rglob("*")):
+            if not src_file.is_file():
+                continue
+            rel = src_file.relative_to(SKILLS_DIR)
+            out_file = dst_dir / rel
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            content = src_file.read_text(encoding="utf-8")
+            if hub_name != "agent_hub":
+                content = content.replace("agent_hub/", f"{hub_name}/").replace("agent_hub\\", f"{hub_name}\\")
+            out_file.write_text(content, encoding="utf-8")
+        installed.append(dst_dir)
+    return installed
 
 
 def _install_ci(target_root: Path, hub_name: str, provider: str, base_branch: str) -> None:
@@ -216,7 +238,8 @@ def main() -> int:
     parser.add_argument("--base-branch", default="main", help="Default PR target/base branch (default: main)")
     parser.add_argument("--force", action="store_true", help="Overwrite existing hub directory contents")
     parser.add_argument("--install-hook", action="store_true", help="Install executable .git/hooks/pre-push guard")
-    parser.add_argument("--install-ide-rules", action="store_true", help="Install IDE rule files for AI coding tools")
+    parser.add_argument("--install-ide-rules", action="store_true", help="Install IDE rule files and Agent Skill for AI coding tools")
+    parser.add_argument("--install-skill", action="store_true", help="Install portable agent-hub skill into .agents/skills/ and .claude/skills/")
     parser.add_argument("--install-ci", choices=["github", "gitlab", "both"], help="Generate CI gate workflow files")
     parser.add_argument("--module-me", help="Set local git config agent.module to your module name")
     args = parser.parse_args()
@@ -391,6 +414,11 @@ def main() -> int:
     if args.install_ide_rules:
         _install_ide_rules(target_root, args.hub_name)
         print(f"[OK] Installed IDE rule files under {target_root}")
+
+    if args.install_skill or args.install_ide_rules:
+        skill_dirs = _install_skill(target_root, args.hub_name)
+        if skill_dirs:
+            print(f"[OK] Installed Agent Skill at {', '.join(str(p) for p in skill_dirs)}")
 
     if args.install_ci:
         _install_ci(target_root, args.hub_name, args.install_ci, args.base_branch)

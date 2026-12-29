@@ -19,6 +19,7 @@ python3 /path/to/agent-hub/scripts/hub.py init \
 
 This creates:
 - `agent_hub/` — `OWNERSHIP.yaml`, `contracts/REGISTRY.yaml`, `board/*.yaml`, `rfc/`, `decisions/`, and standalone scripts.
+- Portable Agent Skill: `.agents/skills/agent-hub/SKILL.md` and `.claude/skills/agent-hub/SKILL.md` (use `--install-skill` alone to install only the skill).
 - Native AI tool rules: `AGENTS.md`, `.cursor/rules/agent-hub.mdc`, `CLAUDE.md`, `.github/copilot-instructions.md`.
 - `.github/workflows/agent-hub.yml` and an executable `.git/hooks/pre-push` guard.
 

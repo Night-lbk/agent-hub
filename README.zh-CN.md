@@ -90,8 +90,10 @@ python3 /path/to/agent-hub/scripts/hub.py init \
 
 ---
 
-## 5. v1.3.0 核心能力亮点
+## 5. v1.3.1 核心能力亮点
 
+- **即插即用 Agent Skill（[`skills/agent-hub/`](skills/agent-hub/SKILL.md)）**：新增符合 Agent Skills 规范的通用技能包（`SKILL.md` + `references/cli-reference.md` + `references/collaboration-playbook.md`）。`hub.py init --install-skill`（或随 `--install-ide-rules` 自动执行）会一键安装到 `.agents/skills/agent-hub/` 与 `.claude/skills/agent-hub/`；也可复制到全局目录（如 `~/.gemini/config/skills/agent-hub/`、`~/.claude/skills/agent-hub/`），让任意 Agent 读 Skill 即可按标准 4 阶段流程协同开发。
+- **`hub.py doctor` 技能检测**：自动检查仓库内是否已安装 `agent-hub` skill。
 - **跨仓基线校验（`hub.py upstream check`）**：在 `contracts/REGISTRY.yaml` 声明 `upstream_repos` 与 `pinned_sha`，一键检测关联兄弟仓 HEAD 漂移。
 - **契约与模块验证执行器（`hub.py verify`）**：统一运行 `verify_cmd` / `verify_cmds`，支持 `--dry-run`、`--timeout` 与 `--json`。
 - **PR 就绪简报（`hub.py pr-brief`）**：一键核验目标基线分支（`default_base_branch`）、越界/拆单建议（`[SCOPE_SPLIT_SUGGESTED]`）、契约升版与联动文档（`[CONTRACT_BUMP_MISSING]`、`linked_docs`）、堆叠 PR 待剥离提交（`strip_before_merge`）与验证证据。
