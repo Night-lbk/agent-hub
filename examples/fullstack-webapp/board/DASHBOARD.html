@@ -1,116 +1,487 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>fullstack-webapp-demo — Agent Hub Dashboard</title>
+<title>fullstack-webapp-demo — Agent Hub</title>
 <style>
-  :root { --bg:#0f172a; --panel:#1e293b; --panel-alt:#0b1220; --line:#334155; --fg:#e2e8f0; --muted:#94a3b8;
-           --ok:#166534; --ok-fg:#86efac; --warn:#854d0e; --warn-fg:#fde047;
-           --err:#991b1b; --err-fg:#fca5a5; --info:#1e3a8a; --info-fg:#93c5fd; }
-  :root[data-theme="light"] { --bg:#f8fafc; --panel:#ffffff; --panel-alt:#f1f5f9; --line:#cbd5e1; --fg:#0f172a; --muted:#475569;
-           --ok:#dcfce7; --ok-fg:#166534; --warn:#fef9c3; --warn-fg:#854d0e;
-           --err:#fee2e2; --err-fg:#991b1b; --info:#dbeafe; --info-fg:#1e40af; }
+  :root {
+    --bg:#f6f7f9;
+    --surface:#ffffff;
+    --surface-sub:#f1f3f6;
+    --surface-hover:#f8f9fb;
+    --border:#e4e7ec;
+    --border-strong:#d0d5dd;
+    --text:#101828;
+    --text-2:#475467;
+    --text-muted:#667085;
+    --accent:#2563eb;
+    --ok-bg:#ecfdf3; --ok-fg:#067647; --ok-dot:#12b76a;
+    --warn-bg:#fffaeb; --warn-fg:#b54708; --warn-dot:#f79009;
+    --err-bg:#fef3f2; --err-fg:#b42318; --err-dot:#f04438;
+    --info-bg:#eff8ff; --info-fg:#175cd3; --info-dot:#2e90fa;
+    --neutral-bg:#f2f4f7; --neutral-fg:#344054; --neutral-dot:#98a2b3;
+    --shadow:0 1px 2px rgba(16,24,40,0.04);
+  }
+  :root[data-theme="dark"] {
+    --bg:#0b0f17;
+    --surface:#121826;
+    --surface-sub:#0e131f;
+    --surface-hover:#171f30;
+    --border:#222c40;
+    --border-strong:#2f3c56;
+    --text:#f2f4f7;
+    --text-2:#cbd5e1;
+    --text-muted:#8a99b2;
+    --accent:#60a5fa;
+    --ok-bg:rgba(18,183,106,0.14); --ok-fg:#6ce9a6; --ok-dot:#32d583;
+    --warn-bg:rgba(247,144,9,0.14); --warn-fg:#fec84b; --warn-dot:#fdb022;
+    --err-bg:rgba(240,68,56,0.15); --err-fg:#fda29b; --err-dot:#f97066;
+    --info-bg:rgba(46,144,250,0.14); --info-fg:#84caff; --info-dot:#53b1fd;
+    --neutral-bg:rgba(148,163,184,0.14); --neutral-fg:#cbd5e1; --neutral-dot:#94a3b8;
+    --shadow:0 1px 2px rgba(0,0,0,0.28);
+  }
   * { box-sizing:border-box; }
-  body { margin:0; padding:24px; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
-          background:var(--bg); color:var(--fg); line-height:1.5; }
-  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:16px; }
-  h1 { margin:0 0 4px; font-size:24px; }
-  h2 { margin:0 0 12px; font-size:17px; }
-  .sub { color:var(--muted); margin:0; font-size:13px; }
-  .controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
-  input[type="search"] { flex:1; min-width:240px; padding:9px 12px; border-radius:8px;
-                          border:1px solid var(--line); background:var(--panel); color:var(--fg); font-size:13px; }
-  button { padding:8px 14px; border-radius:8px; border:1px solid var(--line);
-            background:var(--panel); color:var(--fg); font-size:13px; cursor:pointer; }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
-  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  .kpi .num { font-size:28px; font-weight:700; margin-top:4px; }
-  .kpi .lbl { font-size:12px; color:var(--muted); }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; overflow-x:auto; }
+  body {
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  code {
+    font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    font-size:12px;
+    background:var(--surface-sub);
+    color:var(--text);
+    padding:2px 6px;
+    border-radius:6px;
+    border:1px solid var(--border);
+  }
+  .wrap { max-width:1180px; margin:0 auto; padding:28px 24px 56px; }
+  header {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    margin-bottom:20px;
+  }
+  .brand-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .logo {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:36px;
+    height:36px;
+    border-radius:10px;
+    background:var(--surface);
+    border:1px solid var(--border);
+    color:var(--accent);
+    box-shadow:var(--shadow);
+  }
+  h1 { margin:0; font-size:22px; font-weight:700; letter-spacing:-0.02em; }
+  .sub { margin:6px 0 0; font-size:13px; color:var(--text-muted); }
+  .base-pill {
+    font-size:12px;
+    color:var(--text-2);
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:999px;
+    padding:2px 9px;
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+  }
+  .base-pill code { border:none; background:transparent; padding:0; font-size:11.5px; color:var(--text); font-weight:600; }
+  .theme-btn {
+    display:inline-flex;
+    align-items:center;
+    gap:7px;
+    padding:8px 13px;
+    border-radius:9px;
+    border:1px solid var(--border);
+    background:var(--surface);
+    color:var(--text-2);
+    font-size:13px;
+    font-weight:500;
+    cursor:pointer;
+    box-shadow:var(--shadow);
+    transition:border-color 0.15s,color 0.15s,background 0.15s;
+  }
+  .theme-btn:hover { border-color:var(--border-strong); color:var(--text); background:var(--surface-hover); }
+  .toolbar {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:10px;
+    margin-bottom:20px;
+  }
+  .search-box {
+    position:relative;
+    flex:1;
+    min-width:240px;
+    display:flex;
+    align-items:center;
+  }
+  .search-icon {
+    position:absolute;
+    left:12px;
+    color:var(--text-muted);
+    display:flex;
+    pointer-events:none;
+  }
+  .search-box input {
+    width:100%;
+    padding:9px 40px 9px 36px;
+    border-radius:10px;
+    border:1px solid var(--border);
+    background:var(--surface);
+    color:var(--text);
+    font-size:13px;
+    outline:none;
+    box-shadow:var(--shadow);
+    transition:border-color 0.15s,box-shadow 0.15s;
+  }
+  .search-box input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(37,99,235,0.12); }
+  .search-box input::placeholder { color:var(--text-muted); }
+  .kbd {
+    position:absolute;
+    right:10px;
+    font-size:11px;
+    color:var(--text-muted);
+    background:var(--surface-sub);
+    border:1px solid var(--border);
+    border-radius:5px;
+    padding:1px 6px;
+    pointer-events:none;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  .quick-filters { display:flex; flex-wrap:wrap; gap:6px; }
+  .qchip {
+    padding:6px 11px;
+    border-radius:999px;
+    border:1px solid var(--border);
+    background:var(--surface);
+    color:var(--text-2);
+    font-size:12px;
+    font-weight:500;
+    cursor:pointer;
+    transition:all 0.15s;
+  }
+  .qchip:hover { border-color:var(--border-strong); color:var(--text); }
+  .qchip.active { background:var(--text); color:var(--surface); border-color:var(--text); }
+  .kpis {
+    display:grid;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:12px;
+    margin-bottom:20px;
+  }
+  .kpi {
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:14px 16px;
+    box-shadow:var(--shadow);
+  }
+  .kpi .lbl { font-size:12px; color:var(--text-muted); font-weight:500; }
+  .kpi .num {
+    margin-top:6px;
+    font-size:26px;
+    font-weight:700;
+    letter-spacing:-0.02em;
+    font-variant-numeric:tabular-nums;
+    line-height:1.1;
+  }
+  .kpi-warn .num { color:var(--warn-fg); }
+  .kpi-err .num { color:var(--err-fg); }
+  .panel {
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:18px 20px;
+    margin-bottom:16px;
+    box-shadow:var(--shadow);
+  }
+  .sec-head {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-bottom:14px;
+  }
+  .sec-head h2 { margin:0; font-size:15px; font-weight:650; letter-spacing:-0.01em; }
+  .count {
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--text-muted);
+    background:var(--surface-sub);
+    border:1px solid var(--border);
+    border-radius:999px;
+    padding:1px 8px;
+    font-variant-numeric:tabular-nums;
+  }
+  .table-wrap { overflow-x:auto; margin:0 -4px; padding:0 4px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:600; }
-  code { background:var(--panel-alt); padding:2px 5px; border-radius:4px; font-size:12px; }
-  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
-  .ok { background:var(--ok); color:var(--ok-fg); }
-  .warn { background:var(--warn); color:var(--warn-fg); }
-  .err { background:var(--err); color:var(--err-fg); }
-  .info { background:var(--info); color:var(--info-fg); }
-  .kanban { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
-  .col { background:var(--panel-alt); border:1px solid var(--line); border-radius:8px; padding:10px; min-height:100px; }
-  .col h3 { margin:0 0 8px; font-size:13px; color:var(--muted); }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
-  .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
-  .card-title { font-size:13px; font-weight:600; margin-bottom:4px; }
-  .card-meta { font-size:11px; color:var(--muted); }
-  .muted { color:var(--muted); font-size:12px; }
+  th {
+    text-align:left;
+    padding:8px 10px 10px;
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--text-muted);
+    border-bottom:1px solid var(--border);
+    white-space:nowrap;
+  }
+  td {
+    padding:12px 10px;
+    border-bottom:1px solid var(--border);
+    vertical-align:top;
+    color:var(--text-2);
+  }
+  tbody tr:last-child td { border-bottom:none; }
+  tbody tr:hover td { background:var(--surface-hover); }
+  .mod-name { font-weight:600; color:var(--text); }
+  .ref { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+  .ref .at { color:var(--text-muted); font-size:11px; }
+  .ref .sha { color:var(--text-2); }
+  .badge-group { display:flex; flex-wrap:wrap; gap:6px; }
+  .blocker-list { display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--text-2); }
+  .pill {
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    padding:2px 8px;
+    border-radius:999px;
+    font-size:11.5px;
+    font-weight:600;
+    line-height:1.4;
+    white-space:nowrap;
+  }
+  .pill .dot { width:6px; height:6px; border-radius:50%; flex-shrink:0; }
+  .pill.ok { background:var(--ok-bg); color:var(--ok-fg); }
+  .pill.ok .dot { background:var(--ok-dot); }
+  .pill.warn { background:var(--warn-bg); color:var(--warn-fg); }
+  .pill.warn .dot { background:var(--warn-dot); }
+  .pill.err { background:var(--err-bg); color:var(--err-fg); }
+  .pill.err .dot { background:var(--err-dot); }
+  .pill.info { background:var(--info-bg); color:var(--info-fg); }
+  .pill.info .dot { background:var(--info-dot); }
+  .pill.neutral { background:var(--neutral-bg); color:var(--neutral-fg); }
+  .pill.neutral .dot { background:var(--neutral-dot); }
+  .kanban { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .col {
+    background:var(--surface-sub);
+    border:1px solid var(--border);
+    border-radius:11px;
+    padding:12px;
+    min-height:110px;
+  }
+  .col-head {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:10px;
+    padding:0 2px;
+  }
+  .col-head h3 { margin:0; font-size:12.5px; font-weight:600; color:var(--text-2); }
+  .card {
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-left:3px solid var(--border-strong);
+    border-radius:9px;
+    padding:11px 12px;
+    margin-bottom:8px;
+    box-shadow:var(--shadow);
+  }
+  .card:last-child { margin-bottom:0; }
+  .card.pri-err { border-left-color:var(--err-dot); }
+  .card.pri-warn { border-left-color:var(--warn-dot); }
+  .card.pri-info { border-left-color:var(--info-dot); }
+  .card-top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+  .id { font-weight:600; font-size:11.5px; }
+  .card-title { font-size:13px; font-weight:550; color:var(--text); margin-bottom:6px; line-height:1.45; }
+  .card-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:11.5px; color:var(--text-muted); }
+  .card-meta .arrow, .card-meta .sep { opacity:0.6; }
+  .card-meta .st { font-weight:600; color:var(--text-2); }
+  .chip-row { display:flex; flex-wrap:wrap; gap:5px; }
+  .micro-chip {
+    font-size:11.5px;
+    color:var(--text-2);
+    background:var(--surface-sub);
+    border:1px solid var(--border);
+    border-radius:6px;
+    padding:1px 7px;
+  }
+  .meta-line { margin-bottom:4px; }
+  .meta-line:last-child { margin-bottom:0; }
+  .path { word-break:break-all; }
+  .adr-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .adr-row {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:11px 14px;
+    border:1px solid var(--border);
+    border-radius:10px;
+    background:var(--surface-sub);
+  }
+  .adr-main { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .adr-title { font-size:13px; font-weight:500; color:var(--text); }
+  .muted { color:var(--text-muted); font-size:12px; }
+  .empty { margin:4px 0; font-size:12.5px; color:var(--text-muted); }
   .hidden { display:none !important; }
-  @media (max-width:860px) { .kanban { grid-template-columns:1fr; } }
+  @media (max-width:960px) {
+    .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .kanban { grid-template-columns:1fr; }
+  }
+  @media (max-width:600px) {
+    .wrap { padding:18px 14px 40px; }
+    .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
 </style>
 </head>
 <body>
+<div class="wrap">
   <header>
     <div>
-      <h1>fullstack-webapp-demo — Agent Hub Dashboard</h1>
-      <p class="sub">Generated deterministically from Git blackboard · zero external dependencies · works offline</p>
+      <div class="brand-row">
+        <span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M17.5 10v4M14 17.5h-4M6.5 14v-4"/></svg></span>
+        <h1>fullstack-webapp-demo</h1>
+
+      </div>
+      <p class="sub">Git-native multi-agent collaboration board · offline &amp; zero-dependency</p>
     </div>
-    <button id="themeBtn" type="button">Toggle Light / Dark</button>
+    <button id="themeBtn" class="theme-btn" type="button" aria-label="Toggle theme">
+      <span id="themeIcon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
+      <span id="themeLabel">Dark</span>
+    </button>
   </header>
 
-  <div class="controls">
-    <input id="filterInput" type="search" placeholder="Filter modules, CRs, contracts, or priority (e.g. P0, NEEDS_SYNC)..." aria-label="Filter dashboard">
+  <div class="toolbar">
+    <div class="search-box">
+      <span class="search-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+      <input id="filterInput" type="search" placeholder="Filter modules, CRs, contracts, or status..." aria-label="Filter dashboard">
+      <span class="kbd">/</span>
+    </div>
+    <div class="quick-filters" role="group" aria-label="Quick filters">
+      <button class="qchip active" type="button" data-q="">All</button>
+      <button class="qchip" type="button" data-q="NEEDS_SYNC">NEEDS_SYNC</button>
+      <button class="qchip" type="button" data-q="P0">P0</button>
+      <button class="qchip" type="button" data-q="CLEANUP_DUE">CLEANUP_DUE</button>
+    </div>
   </div>
 
   <div class="kpis">
     <div class="kpi"><div class="lbl">Modules</div><div class="num">3</div></div>
     <div class="kpi"><div class="lbl">Contracts</div><div class="num">2</div></div>
-    <div class="kpi"><div class="lbl">Contract Drift</div><div class="num">2</div></div>
-    <div class="kpi"><div class="lbl">Active P0/P1 CRs</div><div class="num">2</div></div>
+    <div class="kpi kpi-warn"><div class="lbl">Contract Drift</div><div class="num">2</div></div>
+    <div class="kpi kpi-err"><div class="lbl">Active P0/P1 CRs</div><div class="num">2</div></div>
     <div class="kpi"><div class="lbl">Shims Due</div><div class="num">0</div></div>
   </div>
 
-  <section>
-    <h2>Module Status</h2>
-    <table><thead><tr><th>Module</th><th>Status</th><th>Branch / SHA</th><th>Contract Sync</th><th>Blockers</th></tr></thead>
-    <tbody><tr class="filter-item"><td><strong>backend</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/checkout-idempotency</code> @ <code>9b1d7e20</code></td><td><span class="badge ok">OK</span></td><td>CR-0002: worker retries can double-charge without idempotency key</td></tr><tr class="filter-item"><td><strong>frontend</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/orders-infinite-scroll</code> @ <code>4f2a9c11</code></td><td><span class="badge warn">NEEDS_SYNC openapi-v1: 1.2.0 → 1.3.0</span></td><td>Waiting for backend CR-0001 cursor pagination field</td></tr><tr class="filter-item"><td><strong>worker</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>fix/payment-retry-queue</code> @ <code>77a3c8d2</code></td><td><span class="badge warn">NEEDS_SYNC shared-ts-types: 1.1.0 → 1.2.0</span></td><td>CR-0002 P0 idempotency check pending</td></tr></tbody></table>
-  </section>
-
-  <section>
-    <h2>Cross-Module CR Kanban</h2>
-    <div class="kanban">
-      <div class="col"><h3>Open (DRAFT / OPEN)</h3><div class="card filter-item"><div class="card-top"><code>CR-0001</code><span class="badge warn">P1</span></div><div class="card-title">add cursor and nextCursor fields to GET /v1/orders</div><div class="card-meta">frontend → backend · OPEN</div></div><div class="card filter-item"><div class="card-top"><code>CR-0002</code><span class="badge err">P0</span></div><div class="card-title">enforce idempotencyKey deduplication in PaymentJobConsumer</div><div class="card-meta">backend → worker · OPEN</div></div></div>
-      <div class="col"><h3>In Progress (ACCEPTED / IMPLEMENTING / VERIFIED)</h3><p class="muted">None</p></div>
-      <div class="col"><h3>Closed / Deferred (RESOLVED / REJECTED / DEFERRED)</h3><p class="muted">None</p></div>
+  <section class="panel">
+    <div class="sec-head"><h2>Modules</h2><span class="count">3</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Module</th><th>Status</th><th>Branch / Commit</th><th>Sync &amp; Checks</th><th>Blockers</th></tr></thead>
+        <tbody><tr class="filter-item"><td><span class="mod-name">backend</span></td><td><span class="pill ok"><span class="dot" aria-hidden="true"></span>READY_FOR_MERGE</span></td><td><span class="ref"><code>feat/checkout-idempotency</code><span class="at">@</span><code class="sha">9b1d7e20</code></span></td><td><div class="badge-group"><span class="pill ok"><span class="dot" aria-hidden="true"></span>OK</span></div></td><td><div class="blocker-list"><span>CR-0002: worker retries can double-charge without idempotency key</span></div></td></tr><tr class="filter-item"><td><span class="mod-name">frontend</span></td><td><span class="pill info"><span class="dot" aria-hidden="true"></span>ACTIVE</span></td><td><span class="ref"><code>feat/orders-infinite-scroll</code><span class="at">@</span><code class="sha">4f2a9c11</code></span></td><td><div class="badge-group"><span class="pill warn"><span class="dot" aria-hidden="true"></span>NEEDS_SYNC openapi-v1 1.2.0→1.3.0</span></div></td><td><div class="blocker-list"><span>Waiting for backend CR-0001 cursor pagination field</span></div></td></tr><tr class="filter-item"><td><span class="mod-name">worker</span></td><td><span class="pill err"><span class="dot" aria-hidden="true"></span>BLOCKED</span></td><td><span class="ref"><code>fix/payment-retry-queue</code><span class="at">@</span><code class="sha">77a3c8d2</code></span></td><td><div class="badge-group"><span class="pill warn"><span class="dot" aria-hidden="true"></span>NEEDS_SYNC shared-ts-types 1.1.0→1.2.0</span></div></td><td><div class="blocker-list"><span>CR-0002 P0 idempotency check pending</span></div></td></tr></tbody>
+      </table>
     </div>
   </section>
 
-  <section><h2>Temporary Shims</h2><table><thead><tr><th>Module</th><th>Linked CR</th><th>CR Status</th><th>Path</th><th>Action</th></tr></thead><tbody><tr class="filter-item"><td>frontend</td><td><code>CR-0001</code></td><td>OPEN</td><td><code>packages/frontend/src/compat/ordersCursorShim.ts</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
-
-  <section>
-    <h2>Shared Contract Registry</h2>
-    <table><thead><tr><th>Contract ID</th><th>Version</th><th>Owner</th><th>Consumers</th><th>Files</th></tr></thead>
-    <tbody><tr class="filter-item"><td><code>openapi-v1</code></td><td><strong>1.3.0</strong></td><td>backend</td><td>frontend, backend</td><td><code>packages/contracts/openapi.yaml</code><br><div class="muted">verify: <code>npx @redocly/cli lint packages/contracts/openapi.yaml</code></div></td></tr><tr class="filter-item"><td><code>shared-ts-types</code></td><td><strong>1.2.0</strong></td><td>platform</td><td>frontend, backend, worker</td><td><code>packages/contracts/types.ts</code><br><div class="muted">verify: <code>npx tsc --noEmit -p packages/contracts/tsconfig.json</code></div></td></tr></tbody></table>
+  <section class="panel">
+    <div class="sec-head"><h2>Change Requests</h2><span class="count">2</span></div>
+    <div class="kanban">
+      <div class="col"><div class="col-head"><h3>Open</h3><span class="count">2</span></div><article class="card pri-warn filter-item"><div class="card-top"><code class="id">CR-0001</code><span class="pill warn">P1</span></div><div class="card-title">add cursor and nextCursor fields to GET /v1/orders</div><div class="card-meta"><span>frontend</span><span class="arrow">→</span><span>backend</span><span class="sep">·</span><span class="st">OPEN</span></div></article><article class="card pri-err filter-item"><div class="card-top"><code class="id">CR-0002</code><span class="pill err">P0</span></div><div class="card-title">enforce idempotencyKey deduplication in PaymentJobConsumer</div><div class="card-meta"><span>backend</span><span class="arrow">→</span><span>worker</span><span class="sep">·</span><span class="st">OPEN</span></div></article></div>
+      <div class="col"><div class="col-head"><h3>In Progress</h3><span class="count">0</span></div><p class="empty">None</p></div>
+      <div class="col"><div class="col-head"><h3>Closed / Deferred</h3><span class="count">0</span></div><p class="empty">None</p></div>
+    </div>
   </section>
 
-  <section>
-    <h2>Architecture Decision Records (ADR)</h2>
-    <ul><li class="filter-item"><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> OpenAPI schema is the single source of truth for API types</li></ul>
+  <section class="panel"><div class="sec-head"><h2>Temporary Shims</h2><span class="count">1</span></div><div class="table-wrap"><table><thead><tr><th>Module</th><th>Linked CR</th><th>CR Status</th><th>Shim Path</th><th>Action</th></tr></thead><tbody><tr class="filter-item"><td><span class="mod-name">frontend</span></td><td><code>CR-0001</code></td><td><span class="pill neutral">OPEN</span></td><td><code class="path">packages/frontend/src/compat/ordersCursorShim.ts</code></td><td><span class="pill info"><span class="dot" aria-hidden="true"></span>WAIT_CR</span></td></tr></tbody></table></div></section>
+
+  <section class="panel">
+    <div class="sec-head"><h2>Shared Contracts</h2><span class="count">2</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Contract</th><th>Version</th><th>Owner</th><th>Consumers</th><th>Files &amp; Verification</th></tr></thead>
+        <tbody><tr class="filter-item"><td><code class="id">openapi-v1</code></td><td><span class="pill info">v1.3.0</span></td><td>backend</td><td><div class="chip-row"><span class="micro-chip">frontend</span><span class="micro-chip">backend</span></div></td><td><div class="meta-line"><code class="path">packages/contracts/openapi.yaml</code></div><div class="meta-line muted">verify: <code>npx @redocly/cli lint packages/contracts/openapi.yaml</code></div></td></tr><tr class="filter-item"><td><code class="id">shared-ts-types</code></td><td><span class="pill info">v1.2.0</span></td><td>platform</td><td><div class="chip-row"><span class="micro-chip">frontend</span><span class="micro-chip">backend</span><span class="micro-chip">worker</span></div></td><td><div class="meta-line"><code class="path">packages/contracts/types.ts</code></div><div class="meta-line muted">verify: <code>npx tsc --noEmit -p packages/contracts/tsconfig.json</code></div></td></tr></tbody>
+      </table>
+    </div>
   </section>
+
+  <section class="panel">
+    <div class="sec-head"><h2>Architecture Decisions</h2><span class="count">1</span></div>
+    <ul class="adr-list"><li class="adr-row filter-item"><div class="adr-main"><code class="id">ADR-0001</code><span class="pill ok"><span class="dot" aria-hidden="true"></span>ACCEPTED</span><span class="adr-title">OpenAPI schema is the single source of truth for API types</span></div><div class="chip-row"><span class="micro-chip">frontend</span><span class="micro-chip">backend</span><span class="micro-chip">worker</span></div></li></ul>
+  </section>
+</div>
 
 <script>
 (function() {
   var root = document.documentElement;
+  var iconEl = document.getElementById("themeIcon");
+  var labelEl = document.getElementById("themeLabel");
+  var moonSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  var sunSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+  var darkText = 'Dark';
+  var lightText = 'Light';
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    if (theme === "dark") {
+      iconEl.innerHTML = sunSvg;
+      labelEl.textContent = lightText;
+    } else {
+      iconEl.innerHTML = moonSvg;
+      labelEl.textContent = darkText;
+    }
+  }
+
+  try {
+    var saved = localStorage.getItem("agent-hub-theme");
+    if (saved === "dark" || saved === "light") { applyTheme(saved); }
+  } catch (e) {}
+
   document.getElementById("themeBtn").addEventListener("click", function() {
-    root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem("agent-hub-theme", next); } catch (e) {}
   });
+
   var input = document.getElementById("filterInput");
-  input.addEventListener("input", function() {
-    var q = input.value.trim().toLowerCase();
-    var items = document.querySelectorAll(".filter-item");
+  var chips = document.querySelectorAll(".qchip");
+  var items = document.querySelectorAll(".filter-item");
+
+  function runFilter(raw) {
+    var q = (raw || "").trim().toLowerCase();
     for (var i = 0; i < items.length; i++) {
       var txt = (items[i].textContent || "").toLowerCase();
       items[i].classList.toggle("hidden", q !== "" && txt.indexOf(q) === -1);
+    }
+    for (var j = 0; j < chips.length; j++) {
+      var cq = (chips[j].getAttribute("data-q") || "").toLowerCase();
+      chips[j].classList.toggle("active", cq === q);
+    }
+  }
+
+  input.addEventListener("input", function() { runFilter(input.value); });
+  for (var k = 0; k < chips.length; k++) {
+    chips[k].addEventListener("click", function() {
+      var q = this.getAttribute("data-q") || "";
+      input.value = q;
+      runFilter(q);
+    });
+  }
+  document.addEventListener("keydown", function(ev) {
+    if (ev.key === "/" && document.activeElement !== input) {
+      ev.preventDefault();
+      input.focus();
+    } else if (ev.key === "Escape" && (input.value !== "" || document.activeElement === input)) {
+      input.value = "";
+      runFilter("");
+      input.blur();
     }
   });
 })();
