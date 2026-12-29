@@ -144,7 +144,10 @@ Optional: install the `agent-hub` CLI globally in editable mode (`pip install -e
 | Bump contract & notify consumers | `hub.py contract bump --id <contract> --version 1.4.0` |
 | Record an architecture decision | `hub.py adr new --title "..." --modules "frontend,backend"` |
 | Sync board card from Git | `hub.py board sync --module <me> --status ACTIVE [--add-shim CR=path]` |
-| Check before commit / push | `hub.py check --working-tree` (or `--staged` / `--git-base origin/main`) |
+| Check before commit / push | `hub.py check --working-tree` (or `--staged` / `--git-base auto`) |
+| Run contract/module checks | `hub.py verify [--module <me>] [--dry-run] [--json]` |
+| Check pinned upstream repos | `hub.py upstream check [--strict] [--json]` |
+| Generate PR readiness brief | `hub.py pr-brief --module <me> --target-branch <base>` |
 | Generate deterministic digest | `hub.py digest [--lang en\|zh]` |
 | Generate interactive HTML dashboard | `hub.py dashboard [--open] [--lang en\|zh]` |
 | Run 30-second live demo | `hub.py demo [--open]` |
@@ -171,8 +174,8 @@ flowchart TB
 
 - **[`examples/fullstack-webapp/`](examples/fullstack-webapp/OWNERSHIP.yaml)** *(English)* — TypeScript / OpenAPI monorepo (`frontend`, `backend`, `worker`) with cursor pagination CR, payment idempotency P0 CR, and a tracked frontend shim.
   - Pre-generated: [DIGEST.md](examples/fullstack-webapp/board/DIGEST.md) · [DASHBOARD.html](examples/fullstack-webapp/board/DASHBOARD.html)
-- **[`examples/distributed-rpc/`](examples/distributed-rpc/OWNERSHIP.yaml)** *(中文)* — Systems RPC monorepo (`transport`, `protocol`, `scheduler`, `runtime`) demonstrating C ABI alignment and `session_epoch` contract tracking.
-  - Pre-generated: [DIGEST.md](examples/distributed-rpc/board/DIGEST.md) · [DASHBOARD.html](examples/distributed-rpc/board/DASHBOARD.html)
+- **[`examples/modular-service/`](examples/modular-service/OWNERSHIP.yaml)** *(中文)* — Modular backend service monorepo (`gateway`, `orders`, `inventory`, `billing`) demonstrating shared event schemas, `trace_id` propagation CR, and a tracked compatibility shim.
+  - Pre-generated: [DIGEST.md](examples/modular-service/board/DIGEST.md) · [DASHBOARD.html](examples/modular-service/board/DASHBOARD.html)
 
 ## Documentation
 

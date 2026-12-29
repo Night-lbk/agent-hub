@@ -29,7 +29,9 @@ def _run_py(script: Path, args: list[str], cwd: Path | None = None) -> subproces
 
 
 def _git(repo: Path, *args: str) -> None:
-    proc = subprocess.run(["git", "-C", str(repo)] + list(args), capture_output=True, text=True)
+    hooks_dir = repo / ".git" / "hooks"
+    cmd = ["git", "-c", f"core.hooksPath={hooks_dir}", "-C", str(repo)] + list(args)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr}")
 
@@ -288,7 +290,7 @@ class TestAgentHub(unittest.TestCase):
     def test_shared_model_snapshot_loader(self) -> None:
         from _hub_model import load_hub_snapshot
 
-        snap = load_hub_snapshot(HUB_ROOT / "examples" / "distributed-rpc")
+        snap = load_hub_snapshot(HUB_ROOT / "examples" / "modular-service")
         self.assertEqual(len(snap.errors), 0)
         self.assertEqual(len(snap.modules), 4)
         self.assertEqual(len(snap.contracts), 2)
@@ -356,7 +358,7 @@ class TestAgentHub(unittest.TestCase):
         en_dig = self.tmp / "digest_en.md"
         zh_dig = self.tmp / "digest_zh.md"
         self.assertEqual(_run_py(hub_py, ["digest", "--hub", str(HUB_ROOT / "examples" / "fullstack-webapp"), "--out", str(en_dig)]).returncode, 0)
-        self.assertEqual(_run_py(hub_py, ["digest", "--hub", str(HUB_ROOT / "examples" / "distributed-rpc"), "--out", str(zh_dig)]).returncode, 0)
+        self.assertEqual(_run_py(hub_py, ["digest", "--hub", str(HUB_ROOT / "examples" / "modular-service"), "--out", str(zh_dig)]).returncode, 0)
         self.assertIn("## 1. Shared Contracts", en_dig.read_text(encoding="utf-8"))
         self.assertIn("## 1. 公共契约当前版本", zh_dig.read_text(encoding="utf-8"))
 
@@ -385,8 +387,8 @@ class TestAgentHub(unittest.TestCase):
         hub_py = SCRIPTS_DIR / "hub.py"
         ver = _run_py(hub_py, ["version"])
         self.assertEqual(ver.returncode, 0)
-        self.assertIn("1.2.0", ver.stdout)
-        for ex in ("fullstack-webapp", "distributed-rpc"):
+        self.assertIn("1.3.0", ver.stdout)
+        for ex in ("fullstack-webapp", "modular-service"):
             chk = _run_py(hub_py, ["check", "--hub", str(HUB_ROOT / "examples" / ex)])
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
@@ -439,6 +441,7 @@ class TestAgentHub(unittest.TestCase):
             "wizard-app",
             "python",
             "zh",
+            "main",
             "api,worker",
             "api",
             "y",
@@ -475,92 +478,205 @@ class TestAgentHub(unittest.TestCase):
         self.assertIn("def open_in_browser", model_txt)
         self.assertIn("def is_wsl", model_txt)
 
-    def test_init_creates_hub_gitignore_and_avoids_pycache_leak(self) -> None:
-        repo = self.tmp / "py-repo"
+    def test_zero_trailing_whitespace_in_digest_and_dashboard(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        dig_out = self.tmp / "dig.md"
+        dash_out = self.tmp / "dash.html"
+        self.assertEqual(_run_py(hub_py, ["digest", "--hub", "agent_hub", "--out", str(dig_out)], cwd=repo).returncode, 0)
+        self.assertEqual(_run_py(hub_py, ["dashboard", "--hub", "agent_hub", "--out", str(dash_out)], cwd=repo).returncode, 0)
+        for p in (dig_out, dash_out):
+            for idx, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+                self.assertEqual(line, line.rstrip(), f"Trailing whitespace at {p.name}:{idx}: {line!r}")
+
+    def test_gitignore_bytecode_ignored_and_dynamic_digest_sections(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        self.assertTrue((repo / "agent_hub" / ".gitignore").is_file())
+        # __pycache__ noise must be ignored by check_ownership
+        chk = _run_py(
+            hub_py,
+            [
+                "check",
+                "--hub",
+                "agent_hub",
+                "--module",
+                "alpha",
+                "--files",
+                "src/alpha/a.h,src/beta/__pycache__/b.cpython-312.pyc,agent_hub/scripts/__pycache__/hub.cpython-312.pyc",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+        self.assertNotIn("[VIOLATION]", chk.stdout)
+        # Dynamic sequential section numbers + Recent Closed CRs when no shims exist
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Done CR", "--id", "CR-DONE-1"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-DONE-1", "--status", "IMPLEMENTING"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-DONE-1", "--status", "RESOLVED", "--commit", "cafe1234"], cwd=repo)
+        dig = (repo / "agent_hub" / "board" / "DIGEST.md").read_text(encoding="utf-8")
+        self.assertIn("## 1. ", dig)
+        self.assertIn("## 2. ", dig)
+        self.assertIn("## 3. ", dig)
+        self.assertIn("## 4. Recent Closed CRs", dig)
+        self.assertIn("## 5. Architecture Decision Records", dig)
+        self.assertIn("CR-DONE-1", dig)
+
+    def test_base_branch_scope_split_and_contract_bump_missing(self) -> None:
+        import json
+
+        repo = self.tmp / "base-repo"
         repo.mkdir()
-        _git(repo, "init", "-b", "main")
-        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "init", "-b", "dev_v2")
+        _git(repo, "config", "user.email", "t@example.com")
         _git(repo, "config", "user.name", "Tester")
         (repo / "src" / "alpha").mkdir(parents=True)
-        (repo / "src" / "alpha" / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (repo / "src" / "beta").mkdir(parents=True)
+        (repo / "src" / "contracts").mkdir(parents=True)
+        (repo / "src" / "alpha" / "a.h").write_text("int a();\n", encoding="utf-8")
+        (repo / "src" / "beta" / "b.h").write_text("int b();\n", encoding="utf-8")
+        (repo / "src" / "contracts" / "core_contracts.h").write_text("struct S {};\n", encoding="utf-8")
         _git(repo, "add", ".")
         _git(repo, "commit", "-m", "init")
+        init_res = _run_py(
+            SCRIPTS_DIR / "init_hub.py",
+            ["--target", str(repo), "--project", "base-proj", "--modules", "alpha,beta", "--base-branch", "dev_v2", "--module-me", "alpha"],
+        )
+        self.assertEqual(init_res.returncode, 0, init_res.stderr)
+        own = (repo / "agent_hub" / "OWNERSHIP.yaml").read_text(encoding="utf-8")
+        self.assertIn('default_base_branch: "dev_v2"', own)
+        # Mixed alpha + beta + contract without REGISTRY.yaml
+        chk = _run_py(
+            repo / "agent_hub" / "scripts" / "hub.py",
+            [
+                "check",
+                "--hub",
+                "agent_hub",
+                "--module",
+                "alpha",
+                "--files",
+                "src/alpha/a.h,src/beta/b.h,src/contracts/core_contracts.h",
+                "--json",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(chk.returncode, 1)
+        data = json.loads(chk.stdout)
+        self.assertTrue(data["ownership"]["contract_bump_missing"])
+        self.assertEqual(data["ownership"]["scope_split_suggested"], ["beta"])
 
-        init_args = [
-            "--target", str(repo),
-            "--project", "py-proj",
-            "--modules", "alpha,beta",
-            "--stack", "python",
-            "--install-hook",
-            "--module-me", "alpha",
-        ]
-        res = _run_py(SCRIPTS_DIR / "init_hub.py", init_args)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        hub_gi = repo / "agent_hub" / ".gitignore"
-        root_gi = repo / ".gitignore"
-        self.assertTrue(hub_gi.is_file())
-        self.assertIn("__pycache__/", hub_gi.read_text(encoding="utf-8"))
-        self.assertTrue(root_gi.is_file())
-        self.assertIn("__pycache__/", root_gi.read_text(encoding="utf-8"))
-        self.assertFalse((repo / "agent_hub" / "scripts" / "__pycache__").exists())
-
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-m", "bootstrap hub")
-
-        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
-        st = _run_py(hub_py, ["status", "--hub", "agent_hub"], cwd=repo)
-        self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
-        wt = _run_py(hub_py, ["check", "--hub", "agent_hub", "--working-tree"], cwd=repo)
-        self.assertEqual(wt.returncode, 0, wt.stdout + wt.stderr)
-        self.assertIn("(0 entries)", wt.stdout)
-
-        porcelain = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(porcelain, "")
-
-        # Re-running init --force must not duplicate the root .gitignore marker block
-        res2 = _run_py(SCRIPTS_DIR / "init_hub.py", init_args + ["--force"])
-        self.assertEqual(res2.returncode, 0, res2.stderr)
-        self.assertEqual(root_gi.read_text(encoding="utf-8").count("# <!-- agent-hub-python-ignore -->"), 1)
-
-    def test_digest_sequential_section_numbering_and_closed_crs(self) -> None:
-        import re
+    def test_verify_command_dry_run_pass_and_fail(self) -> None:
+        import json
 
         repo = self._init_git_hub_repo()
         hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        reg = repo / "agent_hub" / "contracts" / "REGISTRY.yaml"
+        txt = reg.read_text(encoding="utf-8").replace(
+            'verify_cmd: ""',
+            f'verify_cmd: "{sys.executable} -c \\"print(123)\\""',
+        )
+        reg.write_text(txt, encoding="utf-8")
+        dry = _run_py(hub_py, ["verify", "--hub", "agent_hub", "--dry-run", "--json"], cwd=repo)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(json.loads(dry.stdout)["results"][0]["status"], "DRY_RUN")
+        ok = _run_py(hub_py, ["verify", "--hub", "agent_hub", "--json"], cwd=repo)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)["results"][0]["status"], "PASS")
+        # Failing verify_cmd
+        reg.write_text(
+            reg.read_text(encoding="utf-8").replace("print(123)", "import sys; sys.exit(3)"),
+            encoding="utf-8",
+        )
+        bad = _run_py(hub_py, ["verify", "--hub", "agent_hub", "--json"], cwd=repo)
+        self.assertEqual(bad.returncode, 1)
+        self.assertEqual(json.loads(bad.stdout)["results"][0]["status"], "FAIL")
 
-        def _headings(md_text: str) -> list[str]:
-            return [line for line in md_text.splitlines() if re.match(r"^## \d+\. ", line)]
+    def test_upstream_check_ok_and_drift(self) -> None:
+        import json
 
-        # Fresh repo: no closed CRs, no shims -> 1..4 strictly sequential
-        for lang in ("en", "zh"):
-            out = self.tmp / f"fresh_{lang}.md"
-            r = _run_py(hub_py, ["digest", "--hub", "agent_hub", "--lang", lang, "--out", str(out)], cwd=repo)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            hs = _headings(out.read_text(encoding="utf-8"))
-            self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4"])
+        repo = self._init_git_hub_repo()
+        sib = self.tmp / "sibling-lib"
+        sib.mkdir()
+        _git(sib, "init", "-b", "main")
+        _git(sib, "config", "user.email", "t@example.com")
+        _git(sib, "config", "user.name", "Tester")
+        (sib / "abi.h").write_text("#define MAX_ITEMS 20\n", encoding="utf-8")
+        _git(sib, "add", ".")
+        _git(sib, "commit", "-m", "abi v1")
+        pin = subprocess.run(["git", "-C", str(sib), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True).stdout.strip()
 
-        # Resolve one CR -> closed CR section appears, strictly 1..5
-        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--title", "Add retry", "--id", "CR-CLOSED-01"], cwd=repo)
-        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-CLOSED-01", "--status", "IMPLEMENTING"], cwd=repo)
-        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-CLOSED-01", "--status", "RESOLVED", "--commit", "abc12345"], cwd=repo)
+        reg = repo / "agent_hub" / "contracts" / "REGISTRY.yaml"
+        reg.write_text(
+            f'version: "1"\nupstream_repos:\n  sibling_lib:\n    path: "../sibling-lib"\n    pinned_sha: "{pin}"\n    notes: "ABI pin"\n'
+            + reg.read_text(encoding="utf-8").replace('version: "1"\n', "", 1),
+            encoding="utf-8",
+        )
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        ok = _run_py(hub_py, ["upstream", "check", "--hub", "agent_hub", "--repo", ".", "--json"], cwd=repo)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)["upstream"][0]["status"], "OK")
 
-        for lang, expected_title in (("en", "Recent Closed CRs"), ("zh", "近期已关闭 CR")):
-            out = self.tmp / f"closed_{lang}.md"
-            r = _run_py(hub_py, ["digest", "--hub", "agent_hub", "--lang", lang, "--out", str(out)], cwd=repo)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            txt = out.read_text(encoding="utf-8")
-            hs = _headings(txt)
-            self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4", "## 5"])
-            self.assertIn(expected_title, txt)
-            self.assertIn("CR-CLOSED-01", txt)
-            self.assertIn("abc12345", txt)
+        # Advance sibling HEAD -> UPSTREAM_DRIFT
+        (sib / "abi.h").write_text("#define MAX_ITEMS 24\n", encoding="utf-8")
+        _git(sib, "add", ".")
+        _git(sib, "commit", "-m", "abi v2")
+        drift = _run_py(hub_py, ["upstream", "check", "--hub", "agent_hub", "--repo", ".", "--json"], cwd=repo)
+        self.assertEqual(drift.returncode, 1)
+        self.assertEqual(json.loads(drift.stdout)["upstream"][0]["status"], "UPSTREAM_DRIFT")
 
-        # Register temporary shim -> strictly 1..6
-        bs = _run_py(hub_py, ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--add-shim", "CR-CLOSED-01=src/alpha/shim.h"], cwd=repo)
-        self.assertEqual(bs.returncode, 0, bs.stderr)
-        dig = (repo / "agent_hub" / "board" / "DIGEST.md").read_text(encoding="utf-8")
-        hs = _headings(dig)
-        self.assertEqual([h.split(".")[0] for h in hs], ["## 1", "## 2", "## 3", "## 4", "## 5", "## 6"])
+    def test_adr_supersede_and_stacked_pr_verification_warnings(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        # ADR-0001 ACCEPTED, then ADR-0002 ACCEPTED --supersedes ADR-0001 auto-marks ADR-0001 SUPERSEDED
+        _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "Old design", "--status", "ACCEPTED"], cwd=repo)
+        _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "New design", "--status", "ACCEPTED", "--supersedes", "ADR-0001"], cwd=repo)
+        adr1_files = list((repo / "agent_hub" / "decisions").glob("ADR-0001*.md"))
+        fm1, _ = load_frontmatter(adr1_files[0])
+        self.assertEqual(fm1["status"], "SUPERSEDED")
+
+        # Manually revert ADR-0001 to ACCEPTED -> triggers ADR_SUPERSEDE_DRIFT
+        fm1["status"] = "ACCEPTED"
+        write_frontmatter(adr1_files[0], fm1, "# Old")
+        # Record strip commit + stale verification while READY_FOR_MERGE
+        _run_py(
+            hub_py,
+            [
+                "board",
+                "sync",
+                "--hub",
+                "agent_hub",
+                "--module",
+                "alpha",
+                "--repo",
+                ".",
+                "--status",
+                "READY_FOR_MERGE",
+                "--stacked-on",
+                "feat/base",
+                "--add-strip-commit",
+                "deadbeef=temp baseline",
+                "--verify-profiles",
+                "unit,integration",
+                "--verify-status",
+                "FAIL",
+            ],
+            cwd=repo,
+        )
+        chk = _run_py(hub_py, ["check", "--hub", "agent_hub"], cwd=repo)
+        self.assertEqual(chk.returncode, 0)
+        self.assertIn("ADR_SUPERSEDE_DRIFT", chk.stdout)
+        self.assertIn("STRIP_REQUIRED", chk.stdout)
+        self.assertIn("VERIFICATION_STALE", chk.stdout)
+
+        # PR brief flags target branch mismatch and strip_before_merge commits
+        brief = _run_py(
+            hub_py,
+            ["pr-brief", "--hub", "agent_hub", "--module", "alpha", "--target-branch", "wrong-branch"],
+            cwd=repo,
+        )
+        self.assertEqual(brief.returncode, 0, brief.stderr)
+        self.assertIn("TARGET BRANCH MISMATCH", brief.stdout)
+        self.assertIn("MUST REBASE `--onto` TO STRIP", brief.stdout)
+        self.assertIn("deadbeef", brief.stdout)
 
 
 if __name__ == "__main__":

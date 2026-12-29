@@ -23,11 +23,11 @@
 | `contract_paths` | 是 | string[] | 公共契约文件 glob 列表（改动触发双签告警） |
 | `shared_paths` | 否 | string[] | 允许各模块协作修改的非源码公共路径（如 `agent_hub/rfc/**`） |
 | `contract_architects` | 否 | string[] | 具备契约审批权的负责人列表 |
-| `modules.<name>.agent_id` | 是 | string | 模块对应 Agent 标识（如 `transport-agent`） |
+| `modules.<name>.agent_id` | 是 | string | 模块对应 Agent 标识（如 `gateway-agent`） |
 | `modules.<name>.owners` | 是 | string[] | 人类模块 Owner 列表 |
 | `modules.<name>.write_paths` | 是 | string[] | 独占可写路径 glob（支持 `*` 与 `**`） |
 | `modules.<name>.readonly_deps` | 否 | string[] | 声明依赖的其他模块名（供影响面分析） |
-| `modules.<name>.board_file` | 是 | string | 模块专属状态卡路径（相对于 `hub_root`，如 `board/transport.yaml`） |
+| `modules.<name>.board_file` | 是 | string | 模块专属状态卡路径（相对于 `hub_root`，如 `board/gateway.yaml`） |
 | `modules.<name>.approval_required` | 否 | bool | 跨模块改动是否必须经过该模块 Owner 审批（默认 `true`） |
 
 **越界判定规则（`check_ownership.py`）：**
@@ -83,16 +83,16 @@
 ```yaml
 ---
 id: CR-0001
-title: "align kRuntimeMaxDevices with runtime-sdk (16 -> 20)"
+title: "align MAX_BATCH_SIZE with event-schema (50 -> 100)"
 status: OPEN              # DRAFT | OPEN | ACCEPTED | IMPLEMENTING | VERIFIED | RESOLVED | REJECTED | DEFERRED
 priority: P0              # P0 | P1 | P2 | P3
-from_module: transport
-to_module: runtime
+from_module: orders
+to_module: billing
 target_files:
-  - src/runtime/include/runtime_device_abi.h
-related_contract: runtime-abi
-created_at: 2026-12-28
-updated_at: 2026-12-28
+  - src/billing/batch_config.py
+related_contract: event-schema
+created_at: 2026-12-29
+updated_at: 2026-12-29
 resolution_commit: ""
 ---
 ```

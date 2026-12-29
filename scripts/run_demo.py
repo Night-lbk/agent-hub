@@ -42,33 +42,35 @@ def main() -> int:
     tmp_dir = Path(tempfile.mkdtemp(prefix="agent-hub-demo-"))
     print(f"=== Agent Hub 30-Second Live Demo ===\nWorkspace: {tmp_dir}\n")
     try:
-        # 1. Initialize real git repo with two modules
+        # 1. Initialize real git repo with two modules (isolated from host global git hooks)
         _run(["git", "init", "-b", "main"], cwd=tmp_dir)
+        _run(["git", "config", "core.hooksPath", str(tmp_dir / ".git" / "hooks")], cwd=tmp_dir)
         _run(["git", "config", "user.email", "demo@example.com"], cwd=tmp_dir)
         _run(["git", "config", "user.name", "Demo"], cwd=tmp_dir)
-        (tmp_dir / "src" / "transport").mkdir(parents=True)
-        (tmp_dir / "src" / "runtime").mkdir(parents=True)
-        (tmp_dir / "src" / "transport" / "pool.h").write_text("int pool_init();\n", encoding="utf-8")
-        (tmp_dir / "src" / "runtime" / "runtime_abi.h").write_text("constexpr int DEV_MAX = 16;\n", encoding="utf-8")
+        (tmp_dir / "src" / "api").mkdir(parents=True)
+        (tmp_dir / "src" / "storage").mkdir(parents=True)
+        (tmp_dir / "src" / "api" / "client.py").write_text("def fetch_items():\n    return []\n", encoding="utf-8")
+        (tmp_dir / "src" / "storage" / "limits.py").write_text("MAX_BATCH_SIZE = 50\n", encoding="utf-8")
         _run(["git", "add", "."], cwd=tmp_dir)
         _run(["git", "commit", "-m", "chore: initial baseline"], cwd=tmp_dir)
 
-        # 2. Bootstrap agent_hub with hook + IDE rules + agent.module=transport
+        # 2. Bootstrap agent_hub with hook + IDE rules + agent.module=api
         print("[Step 1/6] Bootstrapping agent_hub with IDE rules & pre-push hook...")
         p = _run(
             [
                 sys.executable,
+                "-B",
                 str(SCRIPT_DIR / "init_hub.py"),
                 "--target",
                 str(tmp_dir),
                 "--project",
-                "demo-distributed-rpc",
+                "demo-modular-app",
                 "--modules",
-                "transport,runtime",
+                "api,storage",
                 "--install-hook",
                 "--install-ide-rules",
                 "--module-me",
-                "transport",
+                "api",
             ]
         )
         print(p.stdout.strip())
@@ -76,14 +78,14 @@ def main() -> int:
         _run(["git", "commit", "-m", "chore: add agent_hub"], cwd=tmp_dir)
         hub_py = str(tmp_dir / "agent_hub" / "scripts" / "hub.py")
 
-        # 3. Simulate transport agent accidentally modifying runtime code -> BLOCKED!
-        print("\n[Step 2/6] Simulating transport-agent editing runtime's file (must be BLOCKED)...")
-        _run(["git", "checkout", "-b", "feat/transport-demo"], cwd=tmp_dir)
-        (tmp_dir / "src" / "runtime" / "runtime_abi.h").write_text("constexpr int DEV_MAX = 20;\n", encoding="utf-8")
+        # 3. Simulate api agent accidentally modifying storage code -> BLOCKED!
+        print("\n[Step 2/6] Simulating api-agent editing storage's file (must be BLOCKED)...")
+        _run(["git", "checkout", "-b", "feat/api-demo"], cwd=tmp_dir)
+        (tmp_dir / "src" / "storage" / "limits.py").write_text("MAX_BATCH_SIZE = 100\n", encoding="utf-8")
         _run(["git", "add", "."], cwd=tmp_dir)
-        _run(["git", "commit", "-m", "bad: direct edit in runtime"], cwd=tmp_dir)
+        _run(["git", "commit", "-m", "bad: direct edit in storage"], cwd=tmp_dir)
         blocked = _run(
-            [sys.executable, hub_py, "check", "--hub", "agent_hub", "--repo", ".", "--git-base", "main"],
+            [sys.executable, "-B", hub_py, "check", "--hub", "agent_hub", "--repo", ".", "--git-base", "main"],
             cwd=tmp_dir,
             expect_rc=1,
         )
@@ -95,21 +97,22 @@ def main() -> int:
         cr_proc = _run(
             [
                 sys.executable,
+                "-B",
                 hub_py,
                 "cr",
                 "new",
                 "--hub",
                 "agent_hub",
                 "--from",
-                "transport",
+                "api",
                 "--to",
-                "runtime",
+                "storage",
                 "--priority",
                 "P0",
                 "--title",
-                "Align DEV_MAX to 20",
+                "Align MAX_BATCH_SIZE to 100",
                 "--files",
-                "src/runtime/runtime_abi.h",
+                "src/storage/limits.py",
                 "--id",
                 "CR-DEMO-01",
             ],
@@ -119,28 +122,30 @@ def main() -> int:
         _run(
             [
                 sys.executable,
+                "-B",
                 hub_py,
                 "board",
                 "sync",
                 "--hub",
                 "agent_hub",
                 "--module",
-                "transport",
+                "api",
                 "--repo",
                 ".",
                 "--status",
                 "ACTIVE",
                 "--add-shim",
-                "CR-DEMO-01=src/transport/runtime_shim.h",
+                "CR-DEMO-01=src/api/storage_shim.py",
             ],
             cwd=tmp_dir,
         )
 
-        # 5. Simulate runtime-agent resolving CR -> triggers CLEANUP_DUE!
-        print("\n[Step 4/6] runtime-agent resolves CR-DEMO-01 -> triggers CLEANUP_DUE reminder...")
+        # 5. Simulate storage-agent resolving CR -> triggers CLEANUP_DUE!
+        print("\n[Step 4/6] storage-agent resolves CR-DEMO-01 -> triggers CLEANUP_DUE reminder...")
         _run(
             [
                 sys.executable,
+                "-B",
                 hub_py,
                 "cr",
                 "transition",
@@ -151,13 +156,14 @@ def main() -> int:
                 "--status",
                 "IMPLEMENTING",
                 "--note",
-                "Updated DEV_MAX constant",
+                "Updated MAX_BATCH_SIZE constant",
             ],
             cwd=tmp_dir,
         )
         _run(
             [
                 sys.executable,
+                "-B",
                 hub_py,
                 "cr",
                 "transition",
@@ -170,18 +176,18 @@ def main() -> int:
                 "--commit",
                 "abc12345",
                 "--note",
-                "Merged with static_assert",
+                "Merged with contract tests",
             ],
             cwd=tmp_dir,
         )
 
         # 6. Show status brief & generate offline HTML dashboard
-        print("\n[Step 5/6] Standup brief (`hub.py status --module transport`):")
-        st = _run([sys.executable, hub_py, "status", "--hub", "agent_hub", "--module", "transport"], cwd=tmp_dir)
+        print("\n[Step 5/6] Standup brief (`hub.py status --module api`):")
+        st = _run([sys.executable, "-B", hub_py, "status", "--hub", "agent_hub", "--module", "api"], cwd=tmp_dir)
         print(st.stdout.strip())
 
         print("\n[Step 6/6] Generating offline HTML dashboard...")
-        dash = _run([sys.executable, hub_py, "dashboard", "--hub", "agent_hub"], cwd=tmp_dir)
+        dash = _run([sys.executable, "-B", hub_py, "dashboard", "--hub", "agent_hub"], cwd=tmp_dir)
         print(dash.stdout.strip())
 
         print("\n=== DEMO PASSED (all 6 stages verified) ===")

@@ -1,4 +1,6 @@
 version: "1"
+# Optional: pin sibling upstream repositories checked by `hub.py upstream check`
+upstream_repos: {}
 contracts:
   core-contracts:
     current_version: "1.0.0"
@@ -6,6 +8,7 @@ contracts:
     files:
       - "src/contracts/core_contracts.h"
     consumers: ["module_a", "module_b"]
+    linked_docs: []
     verify_cmd: ""
     summary: "Cross-module core interfaces, error codes, and ABI assertions"
-    updated_at: "2026-12-28"
+    updated_at: "2026-12-29"

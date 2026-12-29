@@ -2,6 +2,27 @@
 
 All notable changes to Agent Hub are documented in this file.
 
+## [1.3.0] - 2026-12-29
+
+### Added
+- **Target base branch guard (`default_base_branch`)** in `OWNERSHIP.yaml`, `init_hub.py --base-branch`, `--git-base auto`, `hub.py doctor`, and CI/hook templates.
+- **Upstream sibling repo pin checks (`hub.py upstream check`)** via `upstream_repos` in `contracts/REGISTRY.yaml` to detect cross-repo baseline SHA drift before integration.
+- **Declarative verification runner (`hub.py verify`)** executing contract `verify_cmd` and module `verify_cmds` with `--dry-run`, `--timeout`, and `--json`.
+- **PR readiness brief generator (`hub.py pr-brief`)** verifying target base branch alignment, ownership/scope split, contract linked docs, stacked-PR `strip_before_merge` commits, shims, and verification evidence.
+- **Stacked-PR & verification state tracking** in `hub.py board sync` (`--stacked-on`, `--add-strip-commit`, `--clear-strip-commits`, `--verify-profiles`, `--verify-status`) with `STRIP_REQUIRED` and `VERIFICATION_STALE` integrity warnings.
+- **Contract bump & scope-split guards** in `check_ownership.py` (`[CONTRACT_BUMP_MISSING]`, `[SCOPE_SPLIT_SUGGESTED]`) and `linked_docs` reminders in `hub.py contract bump`.
+- **ADR supersede automation**: `hub.py adr new --status ACCEPTED --supersedes <OLD_ID>` marks the replaced ADR as `SUPERSEDED`; `check_hub_integrity.py` warns on `ADR_SUPERSEDE_DRIFT`.
+
+### Changed
+- **Generalized examples & docs**: standardized showcase example as the universal backend service `examples/modular-service/` (`gateway`, `orders`, `inventory`, `billing`), and updated `run_demo.py`, templates, docs, and onboarding guides to stack-agnostic terminology.
+
+### Fixed
+- **Zero trailing whitespace** in generated `DIGEST.md` and `DASHBOARD.html` (fixes `pre-commit` `trailing-whitespace` hook failures).
+- **Dynamic sequential section numbering** and **Recent Closed CRs** section in `generate_digest.py` (no skipped section numbers when no temporary shims exist).
+- **Python bytecode noise isolation**: `init_hub.py` generates `agent_hub/.gitignore` (and root `.gitignore` block for `--stack python`), `check_ownership.py` ignores `__pycache__/**` / `*.py[cod]`, and hooks/launchers invoke Python with `-B`.
+- **Windows launcher (`agent-hub.cmd`)** now prefers `py -3 -B` with fallback to `python -B`.
+- **Demo isolation**: `run_demo.py` isolates the temp repo's `core.hooksPath` from host global git hooks.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added
@@ -18,7 +39,7 @@ All notable changes to Agent Hub are documented in this file.
 - **NUL-safe Git parsing** (`-z`) in `check_ownership.py` for filenames containing spaces, quotes, or non-ASCII UTF-8 characters.
 - **Interactive offline dashboard** with light/dark theme toggle, instant client-side search/filter, and EN/ZH localization.
 - **Bilingual open-source docs**: English flagship `README.md`, `README.zh-CN.md`, and `docs/QUICKSTART.md`.
-- **Second showcase example**: `examples/fullstack-webapp/` (English, TypeScript/OpenAPI monorepo) alongside `examples/distributed-rpc/` (Chinese, systems RPC).
+- **Second showcase example**: `examples/fullstack-webapp/` (English, TypeScript/OpenAPI monorepo) alongside `examples/modular-service/` (Chinese, modular backend service).
 - **Developer ergonomics**: optional ANSI color output (`NO_COLOR` respected), `hub.py version`, `Makefile`, and PEP 621 `pyproject.toml`.
 
 ### Security

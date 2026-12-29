@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>distributed-rpc-demo — Agent Hub 离线看板</title>
+<title>modular-service-demo — Agent Hub 离线看板</title>
 <style>
   :root { --bg:#0f172a; --panel:#1e293b; --panel-alt:#0b1220; --line:#334155; --fg:#e2e8f0; --muted:#94a3b8;
            --ok:#166534; --ok-fg:#86efac; --warn:#854d0e; --warn-fg:#fde047;
@@ -52,8 +52,8 @@
 <body>
   <header>
     <div>
-      <h1>distributed-rpc-demo — Agent Hub 离线看板</h1>
-      <p class="sub">由 generate_dashboard.py 从 Git 黑板确定性生成 · 零外部依赖 · 浏览器离线即开</p>
+      <h1>modular-service-demo — Agent Hub 离线看板</h1>
+      <p class="sub">由 generate_dashboard.py 从 Git 黑板确定性生成 · 零外部依赖 · 浏览器离线即开 · base: main</p>
     </div>
     <button id="themeBtn" type="button">切换亮 / 暗主题</button>
   </header>
@@ -73,29 +73,29 @@
   <section>
     <h2>模块状态总览</h2>
     <table><thead><tr><th>模块</th><th>状态</th><th>分支 / SHA</th><th>契约同步</th><th>阻塞项</th></tr></thead>
-    <tbody><tr class="filter-item"><td><strong>protocol</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/protocol-engine</code> @ <code>e5f6a7b8</code></td><td><span class="badge warn">NEEDS_SYNC rpc-core-contracts: 1.0.0 → 1.2.0</span> </td><td>—</td></tr><tr class="filter-item"><td><strong>runtime</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>feat/runtime-device-abi</code> @ <code>13579bdf</code></td><td><span class="badge warn">NEEDS_SYNC runtime-abi: 1.0.0 → 1.1.0</span> </td><td>CR-0001: kRuntimeMaxDevices hardcoded to 16 instead of 20</td></tr><tr class="filter-item"><td><strong>scheduler</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/scheduler-demux</code> @ <code>c9d0e1f2</code></td><td><span class="badge ok">OK</span></td><td>—</td></tr><tr class="filter-item"><td><strong>transport</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/transport-pool-v2</code> @ <code>a1b2c3d4</code></td><td><span class="badge ok">OK</span></td><td>Waiting for runtime CR-0001 and protocol CR-0002 to remove compatibility shim</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><strong>billing</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>feat/billing-settlement</code> @ <code>13579bdf</code></td><td><span class="badge warn">NEEDS_SYNC event-schema: 1.0.0 → 1.1.0</span></td><td>CR-0001: MAX_BATCH_SIZE hardcoded to 50 instead of 100</td></tr><tr class="filter-item"><td><strong>gateway</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/gateway-routing-v2</code> @ <code>a1b2c3d4</code></td><td><span class="badge ok">OK</span></td><td>Waiting for billing CR-0001 and inventory CR-0002 to remove compatibility shim</td></tr><tr class="filter-item"><td><strong>inventory</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/inventory-reserve</code> @ <code>e5f6a7b8</code></td><td><span class="badge warn">NEEDS_SYNC service-api-contract: 1.0.0 → 1.2.0</span></td><td>—</td></tr><tr class="filter-item"><td><strong>orders</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/orders-batch-events</code> @ <code>c9d0e1f2</code></td><td><span class="badge ok">OK</span></td><td>—</td></tr></tbody></table>
   </section>
 
   <section>
     <h2>跨模块 CR 看板</h2>
     <div class="kanban">
-      <div class="col"><h3>待处理 (DRAFT / OPEN)</h3><div class="card filter-item"><div class="card-top"><code>CR-0001</code><span class="badge err">P0</span></div><div class="card-title">align kRuntimeMaxDevices with SDK header (16 -&gt; 20)</div><div class="card-meta">transport → runtime · OPEN</div></div><div class="card filter-item"><div class="card-top"><code>CR-0002</code><span class="badge warn">P1</span></div><div class="card-title">propagate session_epoch and route ProtocolEngine::Send through TxGate</div><div class="card-meta">transport → protocol · OPEN</div></div></div>
+      <div class="col"><h3>待处理 (DRAFT / OPEN)</h3><div class="card filter-item"><div class="card-top"><code>CR-0001</code><span class="badge err">P0</span></div><div class="card-title">align MAX_BATCH_SIZE with event-schema (50 -&gt; 100)</div><div class="card-meta">orders → billing · OPEN</div></div><div class="card filter-item"><div class="card-top"><code>CR-0002</code><span class="badge warn">P1</span></div><div class="card-title">propagate trace_id and idempotency key in InventoryService::Reserve</div><div class="card-meta">gateway → inventory · OPEN</div></div></div>
       <div class="col"><h3>进行中 (ACCEPTED / IMPLEMENTING / VERIFIED)</h3><p class="muted">无</p></div>
       <div class="col"><h3>已闭环 / 挂起 (RESOLVED / REJECTED / DEFERRED)</h3><p class="muted">无</p></div>
     </div>
   </section>
 
-  <section><h2>临时适配层跟踪（Temporary Shims）</h2><table><thead><tr><th>模块</th><th>关联 CR</th><th>CR 状态</th><th>路径</th><th>动作</th></tr></thead><tbody><tr class="filter-item"><td>transport</td><td><code>CR-0002</code></td><td>OPEN</td><td><code>src/transport/compat/protocol_adapter.h</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
+  <section><h2>临时适配层跟踪（Temporary Shims）</h2><table><thead><tr><th>模块</th><th>关联 CR</th><th>CR 状态</th><th>路径</th><th>动作</th></tr></thead><tbody><tr class="filter-item"><td>gateway</td><td><code>CR-0002</code></td><td>OPEN</td><td><code>src/gateway/compat/inventory_adapter.py</code></td><td><span class="badge info">WAIT_CR</span></td></tr></tbody></table></section>
 
   <section>
     <h2>公共契约注册表</h2>
     <table><thead><tr><th>契约 ID</th><th>当前版本</th><th>Owner</th><th>下游消费者</th><th>文件</th></tr></thead>
-    <tbody><tr class="filter-item"><td><code>rpc-core-contracts</code></td><td><strong>1.2.0</strong></td><td>transport</td><td>protocol, scheduler, runtime</td><td>src/transport/include/transport_contracts.h</td></tr><tr class="filter-item"><td><code>runtime-abi</code></td><td><strong>1.1.0</strong></td><td>transport</td><td>runtime, transport</td><td>src/runtime/include/runtime_device_abi.h</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><code>event-schema</code></td><td><strong>1.1.0</strong></td><td>orders</td><td>inventory, billing</td><td><code>src/contracts/order_events.json</code><br><div class="muted">docs: docs/architecture/event_schema.md</div><br><div class="muted">verify: <code>python3 -m unittest discover -s tests/events</code></div></td></tr><tr class="filter-item"><td><code>service-api-contract</code></td><td><strong>1.2.0</strong></td><td>gateway</td><td>orders, inventory, billing</td><td><code>src/contracts/service_api.yaml</code><br><div class="muted">docs: docs/architecture/service_api.md</div><br><div class="muted">verify: <code>python3 -m unittest discover -s tests/contracts</code></div></td></tr></tbody></table>
   </section>
 
   <section>
     <h2>架构决策记录（ADR）</h2>
-    <ul><li class="filter-item"><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> enforce single contract header and zero cross-module agent edits</li></ul>
+    <ul><li class="filter-item"><code>ADR-0001</code> <span class="badge info">ACCEPTED</span> enforce single contract source and zero cross-module agent edits</li></ul>
   </section>
 
 <script>

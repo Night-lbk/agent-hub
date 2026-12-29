@@ -23,6 +23,26 @@ def _normalize(path_str: str) -> str:
     return path_str.strip().replace("\\", "/").lstrip("./")
 
 
+_IGNORED_NOISE_PATTERNS = ["__pycache__/**", "**/__pycache__/**", "*.pyc", "*.pyo"]
+
+
+def _resolve_auto_git_base(repo: Path, ownership: dict) -> str:
+    default_base = str(ownership.get("default_base_branch", "")).strip()
+    candidates: List[str] = []
+    if default_base:
+        candidates.extend([f"origin/{default_base}", default_base])
+    candidates.extend(["origin/main", "main", "origin/master", "master"])
+    for cand in candidates:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--verify", cand],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode == 0:
+            return cand
+    return default_base or "main"
+
+
 def _detect_git_module(repo: Path) -> str:
     proc = subprocess.run(
         ["git", "-C", str(repo), "config", "--get", "agent.module"],
@@ -177,7 +197,8 @@ def run_ownership_check(
         elif staged:
             entries = _git_staged_entries(repo_path)
         elif git_base is not None:
-            entries = _git_changed_entries(repo_path, git_base)
+            resolved_base = _resolve_auto_git_base(repo_path, ownership) if git_base == "auto" else git_base
+            entries = _git_changed_entries(repo_path, resolved_base)
         else:
             return 2, {"status": "ERROR", "error": "Specify one of --files, --git-base, --working-tree, or --staged"}
     except RuntimeError as exc:
@@ -189,6 +210,7 @@ def run_ownership_check(
     board_rel = _normalize(f"{hub_root}/{mod_cfg.get('board_file', f'board/{resolved_mod}.yaml')}")
     digest_rel = _normalize(f"{hub_root}/board/DIGEST.md")
     dashboard_rel = _normalize(f"{hub_root}/board/DASHBOARD.html")
+    registry_rel = _normalize(f"{hub_root}/contracts/REGISTRY.yaml")
     shared_paths = [str(p) for p in ownership.get("shared_paths", [])]
     rfc_glob = f"{hub_root}/rfc/**"
     cr_glob = f"{hub_root}/rfc/CR-*.md"
@@ -204,15 +226,24 @@ def run_ownership_check(
     contract_hits: List[dict] = []
     governance_hits: List[str] = []
     registry_path = resolved_hub / "contracts" / "REGISTRY.yaml"
+    touched_own = False
+    other_modules_mixed: Set[str] = set()
+    changed_paths = {fpath for _, fpath in entries}
+    registry_updated = registry_rel in changed_paths
 
-    for status, fpath in entries:
+    filtered_entries = [(st, fp) for st, fp in entries if not matches_any(fp, _IGNORED_NOISE_PATTERNS)]
+
+    for status, fpath in filtered_entries:
         if status == "D" and matches_any(fpath, [cr_glob]):
             violations.append({"file": fpath, "reason": "deleting CR files is forbidden (use status: REJECTED/DEFERRED)"})
             continue
         if matches_any(fpath, governance_paths):
             governance_hits.append(fpath)
             continue
-        if matches_any(fpath, write_paths) or fpath in {board_rel, digest_rel, dashboard_rel}:
+        if matches_any(fpath, write_paths):
+            touched_own = True
+            continue
+        if fpath in {board_rel, digest_rel, dashboard_rel}:
             continue
         if matches_any(fpath, [rfc_glob]) or matches_any(fpath, shared_paths):
             continue
@@ -221,17 +252,29 @@ def run_ownership_check(
             contract_hits.append({"file": fpath, "consumers": consumers})
             continue
         owners = _find_owning_modules(fpath, modules)
+        for o in owners:
+            if o != resolved_mod:
+                other_modules_mixed.add(o)
         owner_txt = ", ".join(owners) if owners else "unassigned/protected"
         violations.append({"file": fpath, "reason": f"owned by: {owner_txt}"})
 
-    failed = bool(violations) or (strict_contracts and bool(contract_hits)) or (strict_governance and bool(governance_hits))
+    contract_bump_missing = bool(contract_hits) and not registry_updated
+    scope_split_suggested = sorted(other_modules_mixed) if (touched_own and other_modules_mixed) else []
+
+    failed = (
+        bool(violations)
+        or (strict_contracts and (bool(contract_hits) or contract_bump_missing))
+        or (strict_governance and bool(governance_hits))
+    )
     result = {
         "module": resolved_mod,
         "hub_root": hub_root,
-        "entries_count": len(entries),
+        "entries_count": len(filtered_entries),
         "status": "FAIL" if failed else "PASS",
         "violations": violations,
         "contract_hits": contract_hits,
+        "contract_bump_missing": contract_bump_missing,
+        "scope_split_suggested": scope_split_suggested,
         "governance_hits": governance_hits,
         "strict_contracts": strict_contracts,
         "strict_governance": strict_governance,
@@ -256,6 +299,18 @@ def print_ownership_report(result: dict) -> None:
             cons = ", ".join(hit["consumers"]) if hit["consumers"] else "(check REGISTRY.yaml)"
             print(f"  - {hit['file']}  | affected consumers: {cons}")
         print("  Action: bump contracts/REGISTRY.yaml SemVer and obtain Contract Architect + Consumer approval.")
+    if result.get("contract_bump_missing"):
+        print(
+            style("[CONTRACT_BUMP_MISSING]", "yellow")
+            + f" Contract files changed without updating '{result['hub_root']}/contracts/REGISTRY.yaml'."
+        )
+        print("  Action: run 'hub.py contract bump --id <contract> --version <new_semver>' to broadcast NEEDS_SYNC.")
+    if result.get("scope_split_suggested"):
+        others = ", ".join(result["scope_split_suggested"])
+        print(
+            style("[SCOPE_SPLIT_SUGGESTED]", "yellow")
+            + f" Diff mixes '{mod}' with '{others}'; split unrelated module fixes into a dedicated branch/PR."
+        )
     if result["violations"]:
         print(style("[VIOLATION]", "red") + " Out-of-boundary modifications detected:")
         for v in result["violations"]:

@@ -9,10 +9,11 @@ import json
 import re
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -89,6 +90,65 @@ def _find_cr_file(rfc_dir: Path, cr_id: str) -> Path | None:
     return None
 
 
+def _find_adr_file(adr_dir: Path, adr_id: str) -> Path | None:
+    if not adr_dir.is_dir():
+        return None
+    for ap in sorted(adr_dir.glob("ADR-*.md")):
+        try:
+            fm, _ = load_frontmatter(ap)
+        except HubParseError:
+            continue
+        if str(fm.get("id", "")) == adr_id:
+            return ap
+    return None
+
+
+def _run_upstream_check(hub_dir: Path, repo_dir: Path, strict: bool = False) -> Tuple[int, List[dict]]:
+    snap = load_hub_snapshot(hub_dir)
+    results: List[dict] = []
+    has_drift = False
+    has_missing = False
+    for name, pin in sorted(snap.upstream_repos.items()):
+        resolved_path = (repo_dir.resolve() / pin.path).resolve()
+        if not (resolved_path / ".git").exists():
+            has_missing = True
+            results.append(
+                {
+                    "name": name,
+                    "path": pin.path,
+                    "resolved_path": str(resolved_path),
+                    "pinned_sha": pin.pinned_sha,
+                    "current_sha": "",
+                    "status": "NOT_FOUND",
+                    "notes": pin.notes,
+                }
+            )
+            continue
+        full_head = _git_output(resolved_path, ["rev-parse", "HEAD"])
+        short_head = _git_output(resolved_path, ["rev-parse", "--short=8", "HEAD"])
+        matched = bool(full_head) and (
+            full_head.startswith(pin.pinned_sha) or pin.pinned_sha.startswith(short_head)
+        )
+        if matched:
+            st = "OK"
+        else:
+            st = "UPSTREAM_DRIFT"
+            has_drift = True
+        results.append(
+            {
+                "name": name,
+                "path": pin.path,
+                "resolved_path": str(resolved_path),
+                "pinned_sha": pin.pinned_sha,
+                "current_sha": short_head or full_head[:8],
+                "status": st,
+                "notes": pin.notes,
+            }
+        )
+    rc = 1 if (has_drift or (strict and has_missing)) else 0
+    return rc, results
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     hub_dir = resolve_hub_dir(args.hub)
     repo_dir = Path(args.repo).resolve()
@@ -100,6 +160,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     checks.append({"name": "ownership_file", "status": "OK" if own_ok else "FAIL", "detail": str(hub_dir / "OWNERSHIP.yaml")})
     if not own_ok:
         issues += 1
+
+    hub_gitignore = hub_dir / ".gitignore"
+    checks.append(
+        {
+            "name": "hub_gitignore",
+            "status": "OK" if hub_gitignore.is_file() else "WARN",
+            "detail": str(hub_gitignore) if hub_gitignore.is_file() else "missing (ignores __pycache__/ & *.py[cod])",
+        }
+    )
 
     if (repo_dir / ".git").is_dir():
         mod = _git_output(repo_dir, ["config", "--get", "agent.module"])
@@ -122,9 +191,35 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         checks.append({"name": "git_repo", "status": "WARN", "detail": f"{repo_dir} is not a git repo"})
 
     rc, snap = run_integrity_check(hub_dir, strict=False)
+    if snap.default_base_branch and (repo_dir / ".git").is_dir():
+        base_ok = bool(
+            _git_output(repo_dir, ["rev-parse", "--verify", f"origin/{snap.default_base_branch}"])
+            or _git_output(repo_dir, ["rev-parse", "--verify", snap.default_base_branch])
+        )
+        checks.append(
+            {
+                "name": "default_base_branch",
+                "status": "OK" if base_ok else "WARN",
+                "detail": f"{snap.default_base_branch} ({'found' if base_ok else 'ref not found locally'})",
+            }
+        )
+
+    upstream_items: List[dict] = []
+    if snap.upstream_repos:
+        _, upstream_items = _run_upstream_check(hub_dir, repo_dir, strict=False)
+        for u in upstream_items:
+            u_st = "OK" if u["status"] == "OK" else "WARN"
+            detail = (
+                f"{u['path']} pinned={u['pinned_sha']} current={u['current_sha'] or '-'}"
+            )
+            checks.append({"name": f"upstream:{u['name']}", "status": u_st, "detail": detail})
+
     overall = 1 if (issues > 0 or rc != 0) else 0
     if args.json:
-        print(json.dumps({"status": "PASS" if overall == 0 else "FAIL", "checks": checks, "integrity": snap.to_dict()}, ensure_ascii=False, indent=2))
+        payload = {"status": "PASS" if overall == 0 else "FAIL", "checks": checks, "integrity": snap.to_dict()}
+        if upstream_items:
+            payload["upstream"] = upstream_items
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
         return overall
 
     print(style(f"=== Agent Hub Doctor: {hub_dir} ===", "bold"))
@@ -348,6 +443,9 @@ def cmd_contract_bump(args: argparse.Namespace) -> int:
     print(f"[OK] Bumped contract '{args.id}': {old_ver} -> {new_ver}")
     if affected:
         print(f"[NEEDS_SYNC] Downstream modules requiring adaptation: {', '.join(sorted(affected))}")
+    spec = snap.contracts.get(args.id)
+    if spec and spec.linked_docs:
+        print(f"[SYNC_DOCS] Update linked design docs: {', '.join(spec.linked_docs)}")
     return 0
 
 
@@ -382,6 +480,16 @@ def cmd_adr_new(args: argparse.Namespace) -> int:
     )
     out_file = adr_dir / f"{adr_id}-{_slugify(args.title)}.md"
     write_frontmatter(out_file, fm, body)
+    if status == "ACCEPTED" and args.supersedes:
+        old_file = _find_adr_file(adr_dir, args.supersedes.strip())
+        if old_file is not None:
+            old_fm, old_body = load_frontmatter(old_file)
+            if str(old_fm.get("status", "")).upper() == "ACCEPTED":
+                old_fm["status"] = "SUPERSEDED"
+                old_fm["updated_at"] = today
+                old_body = old_body.rstrip() + f"\n\n- `{today}` marked `SUPERSEDED` by `{adr_id}`.\n"
+                write_frontmatter(old_file, old_fm, old_body)
+                print(f"[OK] Marked {args.supersedes.strip()} as SUPERSEDED by {adr_id}")
     generate_digest(hub_dir)
     print(f"[OK] Created {out_file} ({adr_id})")
     return 0
@@ -445,10 +553,268 @@ def cmd_board_sync(args: argparse.Namespace) -> int:
         for cid in args.remove_shim:
             shims.pop(cid.strip(), None)
     board["temporary_shims"] = shims
-    board["updated_at"] = date.today().isoformat()
+    if args.stacked_on is not None:
+        board["stacked_on"] = args.stacked_on.strip()
+    strip_map = (
+        dict(board.get("strip_before_merge", {}))
+        if isinstance(board.get("strip_before_merge"), dict)
+        else {}
+    )
+    if args.clear_strip_commits:
+        strip_map = {}
+    if args.add_strip_commit:
+        for item in args.add_strip_commit:
+            if "=" not in item:
+                print(f"[ERROR] --add-strip-commit expects <sha>=<reason>, got '{item}'", file=sys.stderr)
+                return 2
+            sha_k, reason_v = item.split("=", 1)
+            strip_map[sha_k.strip()] = reason_v.strip()
+    if strip_map or args.clear_strip_commits or args.add_strip_commit:
+        board["strip_before_merge"] = strip_map
+    today = date.today().isoformat()
+    if args.verify_profiles or args.verify_status:
+        profs = [p.strip() for p in (args.verify_profiles or "").split(",") if p.strip()]
+        v_status = (args.verify_status or "PASS").upper()
+        if v_status not in {"PASS", "FAIL"}:
+            print(f"[ERROR] --verify-status must be PASS or FAIL, got '{v_status}'", file=sys.stderr)
+            return 2
+        cur_sha = str(board.get("head_sha", ""))
+        board["verification"] = {
+            "sha": cur_sha,
+            "status": v_status,
+            "profiles": profs,
+            "updated_at": today,
+        }
+    board["updated_at"] = today
     save_yaml_file(board_path, board)
     generate_digest(hub_dir)
     print(f"[OK] Synced {board_path}")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    hub_dir = resolve_hub_dir(args.hub)
+    repo_dir = Path(args.repo).resolve()
+    snap = load_hub_snapshot(hub_dir)
+    if snap.errors and not snap.modules and not snap.contracts:
+        print("[ERROR] Cannot load hub snapshot.", file=sys.stderr)
+        return 2
+
+    tasks: List[Tuple[str, str]] = []
+    if not args.module or args.contract:
+        for cid, cspec in sorted(snap.contracts.items()):
+            if args.contract and cid != args.contract:
+                continue
+            if cspec.verify_cmd.strip():
+                tasks.append((f"contract:{cid}", cspec.verify_cmd.strip()))
+    if not args.contract or args.module:
+        for mname, mspec in sorted(snap.modules.items()):
+            if args.module and mname != args.module:
+                continue
+            for idx, vcmd in enumerate(mspec.verify_cmds, start=1):
+                if vcmd.strip():
+                    label = f"module:{mname}" if len(mspec.verify_cmds) == 1 else f"module:{mname}#{idx}"
+                    tasks.append((label, vcmd.strip()))
+
+    if not tasks:
+        if args.json:
+            print(json.dumps({"status": "PASS", "dry_run": args.dry_run, "results": [], "note": "No verify commands configured."}, ensure_ascii=False, indent=2))
+        else:
+            print("[INFO] No verify_cmd/verify_cmds configured for the selected scope.")
+        return 0
+
+    results: List[dict] = []
+    failed = 0
+    for label, cmd in tasks:
+        if args.dry_run:
+            results.append({"target": label, "cmd": cmd, "status": "DRY_RUN", "exit_code": 0, "duration_s": 0.0})
+            continue
+        t0 = time.monotonic()
+        try:
+            proc = subprocess.run(
+                cmd,
+                shell=True,
+                cwd=str(repo_dir),
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+            )
+            dur = round(time.monotonic() - t0, 3)
+            ok = proc.returncode == 0
+            if not ok:
+                failed += 1
+            results.append(
+                {
+                    "target": label,
+                    "cmd": cmd,
+                    "status": "PASS" if ok else "FAIL",
+                    "exit_code": proc.returncode,
+                    "duration_s": dur,
+                    "output_tail": ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-600:],
+                }
+            )
+        except subprocess.TimeoutExpired:
+            dur = round(time.monotonic() - t0, 3)
+            failed += 1
+            results.append(
+                {
+                    "target": label,
+                    "cmd": cmd,
+                    "status": "TIMEOUT",
+                    "exit_code": -1,
+                    "duration_s": dur,
+                    "output_tail": f"Timed out after {args.timeout}s",
+                }
+            )
+
+    overall = 1 if failed > 0 else 0
+    if args.json:
+        print(json.dumps({"status": "PASS" if overall == 0 else "FAIL", "dry_run": args.dry_run, "results": results}, ensure_ascii=False, indent=2))
+        return overall
+    print(style(f"=== Agent Hub Verify ({len(results)} commands, dry_run={args.dry_run}) ===", "bold"))
+    for r in results:
+        col = "green" if r["status"] in {"PASS", "DRY_RUN"} else "red"
+        print(f"  {style('[' + r['status'] + ']', col)} {r['target']} ({r['duration_s']}s): {r['cmd']}")
+        if r["status"] in {"FAIL", "TIMEOUT"} and r.get("output_tail"):
+            print(f"    {r['output_tail']}")
+    return overall
+
+
+def cmd_upstream_check(args: argparse.Namespace) -> int:
+    hub_dir = resolve_hub_dir(args.hub)
+    repo_dir = Path(args.repo).resolve()
+    rc, items = _run_upstream_check(hub_dir, repo_dir, strict=args.strict)
+    if args.json:
+        print(json.dumps({"status": "PASS" if rc == 0 else "FAIL", "upstream": items}, ensure_ascii=False, indent=2))
+        return rc
+    print(style(f"=== Upstream Repo Pin Check ({len(items)} entries) ===", "bold"))
+    if not items:
+        print("  [INFO] No upstream_repos declared in contracts/REGISTRY.yaml.")
+        return 0
+    for u in items:
+        col = "green" if u["status"] == "OK" else ("red" if u["status"] == "UPSTREAM_DRIFT" else "yellow")
+        cur = u["current_sha"] or "-"
+        print(f"  {style('[' + u['status'] + ']', col)} {u['name']}: pinned={u['pinned_sha']} current={cur} ({u['path']})")
+        if u["notes"]:
+            print(f"    notes: {u['notes']}")
+    return rc
+
+
+def cmd_pr_brief(args: argparse.Namespace) -> int:
+    hub_dir = resolve_hub_dir(args.hub)
+    repo_dir = Path(args.repo).resolve()
+    snap = load_hub_snapshot(hub_dir)
+    mod = args.module or (_git_output(repo_dir, ["config", "--get", "agent.module"]) if (repo_dir / ".git").is_dir() else "")
+    branch = _git_output(repo_dir, ["branch", "--show-current"]) if (repo_dir / ".git").is_dir() else "-"
+    head_sha = _git_output(repo_dir, ["rev-parse", "--short=8", "HEAD"]) if (repo_dir / ".git").is_dir() else "-"
+    target_branch = (args.target_branch or snap.default_base_branch or "").strip()
+    git_base = (args.git_base or (f"origin/{target_branch}" if target_branch else "") or "auto").strip()
+
+    lines: List[str] = [
+        f"## PR Brief — {snap.project}" + (f" (`{mod}`)" if mod else ""),
+        "",
+        "### 1. Branch & Target Base",
+        f"- Source branch: `{branch}` @ `{head_sha}`",
+        f"- Target branch: `{target_branch or '(unspecified)'}`",
+        f"- Default base (`OWNERSHIP.yaml`): `{snap.default_base_branch or '(unset)'}`",
+    ]
+    if snap.default_base_branch and target_branch and target_branch != snap.default_base_branch:
+        lines.append(
+            f"- **WARNING: TARGET BRANCH MISMATCH** — targeting `{target_branch}` instead of `{snap.default_base_branch}`!"
+        )
+
+    own_res = None
+    if mod and mod in snap.modules and (repo_dir / ".git").is_dir():
+        try:
+            _, own_res = run_ownership_check(
+                hub_dir,
+                mod,
+                git_base=git_base,
+                repo_dir=repo_dir,
+            )
+        except Exception:
+            own_res = None
+
+    lines.extend(["", "### 2. Ownership & Scope Audit"])
+    if own_res is None:
+        lines.append("- Ownership diff not evaluated (ensure `--module` is set inside a git repo).")
+    elif own_res.get("status") == "ERROR":
+        lines.append(f"- Status: **NOT_EVALUATED** ({own_res.get('error', 'unknown error')})")
+    else:
+        lines.append(f"- Status: **{own_res['status']}** ({own_res['entries_count']} changed entries vs `{git_base}`)")
+        if own_res.get("scope_split_suggested"):
+            lines.append(
+                f"- **Scope split suggested:** mixes `{mod}` with `{', '.join(own_res['scope_split_suggested'])}`"
+            )
+        if own_res.get("contract_bump_missing"):
+            lines.append("- **Contract bump missing:** `contracts/REGISTRY.yaml` was not updated alongside contract edits")
+        if own_res.get("violations"):
+            lines.append("- Out-of-boundary edits:")
+            for v in own_res["violations"]:
+                lines.append(f"  - `{v['file']}` ({v['reason']})")
+        if own_res.get("contract_hits"):
+            lines.append("- Touched contract files:")
+            for hit in own_res["contract_hits"]:
+                cons = ", ".join(hit["consumers"]) or "-"
+                lines.append(f"  - `{hit['file']}` (consumers: {cons})")
+
+    lines.extend(["", "### 3. Contracts & Linked Docs"])
+    if snap.contracts:
+        for cid, cspec in sorted(snap.contracts.items()):
+            doc_txt = ", ".join(f"`{d}`" for d in cspec.linked_docs) if cspec.linked_docs else "-"
+            lines.append(f"- `{cid}` v`{cspec.current_version}` (consumers: {', '.join(cspec.consumers) or '-'} | docs: {doc_txt})")
+    else:
+        lines.append("- No contracts declared.")
+
+    msnap = snap.modules.get(mod) if mod else None
+    lines.extend(["", "### 4. Module State, Shims & Stacked-PR Guard"])
+    if msnap:
+        lines.append(f"- Module `{msnap.name}` status: `{msnap.status}`")
+        if msnap.stacked_on:
+            lines.append(f"- Stacked on: `{msnap.stacked_on}`")
+        if msnap.strip_before_merge:
+            lines.append("- **MUST REBASE `--onto` TO STRIP BEFORE MERGE:**")
+            for sha, reason in sorted(msnap.strip_before_merge.items()):
+                lines.append(f"  - `{sha}`: {reason}")
+        if msnap.shims:
+            lines.append("- Temporary shims:")
+            for sh in msnap.shims:
+                tag = "**CLEANUP_DUE**" if sh.cleanup_due else "WAIT_CR"
+                lines.append(f"  - `{sh.shim_path}` ({sh.cr_id}: `{sh.cr_status}` — {tag})")
+        if msnap.related_crs:
+            lines.append(f"- Linked CRs: {', '.join(f'`{c}`' for c in msnap.related_crs)}")
+    else:
+        lines.append("- No module board card selected.")
+
+    lines.extend(["", "### 5. Verification Evidence"])
+    if msnap and msnap.verification:
+        profs = msnap.verification.get("profiles", [])
+        prof_txt = ", ".join(str(p) for p in profs) if isinstance(profs, list) else str(profs)
+        lines.append(
+            f"- Recorded verification: `{msnap.verification.get('status', '?')}` @ `{msnap.verification.get('sha', '?')}` "
+            f"(profiles: {prof_txt or '-'})"
+        )
+    else:
+        lines.append("- Recorded verification: *(none yet — run `hub.py board sync --verify-profiles ...`)*")
+    v_cmds: List[str] = []
+    if msnap and msnap.verify_cmds:
+        v_cmds.extend(msnap.verify_cmds)
+    for cspec in snap.contracts.values():
+        if cspec.verify_cmd:
+            v_cmds.append(cspec.verify_cmd)
+    if v_cmds:
+        lines.append("- Configured verify commands:")
+        for vc in v_cmds:
+            lines.append(f"  - `{vc}`")
+
+    text = "\n".join(line.rstrip() for line in lines) + "\n"
+    if args.out:
+        out_p = Path(args.out).resolve()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(text, encoding="utf-8")
+        print(f"[OK] Wrote PR brief to {out_p}")
+    else:
+        sys.stdout.write(text)
     return 0
 
 
@@ -567,6 +933,36 @@ def main() -> int:
     p_bsync.add_argument("--clear-blockers", action="store_true")
     p_bsync.add_argument("--add-shim", action="append")
     p_bsync.add_argument("--remove-shim", action="append")
+    p_bsync.add_argument("--stacked-on", help="Base branch this module branch is stacked on (pass '' to clear)")
+    p_bsync.add_argument("--add-strip-commit", action="append", help="<sha>=<reason> temporary commit to strip before merge")
+    p_bsync.add_argument("--clear-strip-commits", action="store_true", help="Clear strip_before_merge list")
+    p_bsync.add_argument("--verify-profiles", help="Comma-separated verification profiles (e.g. unit,integration,lint)")
+    p_bsync.add_argument("--verify-status", help="Verification status: PASS or FAIL")
+
+    p_ver = sub.add_parser("verify", help="Run configured contract/module verify commands")
+    p_ver.add_argument("--hub", help="Auto-discovered if omitted")
+    p_ver.add_argument("--repo", default=".")
+    p_ver.add_argument("--contract", help="Run only a specific contract verify_cmd")
+    p_ver.add_argument("--module", help="Run only a specific module verify_cmds")
+    p_ver.add_argument("--dry-run", action="store_true", help="Print commands without executing")
+    p_ver.add_argument("--timeout", type=int, default=120, help="Per-command timeout in seconds")
+    p_ver.add_argument("--json", action="store_true")
+
+    p_up = sub.add_parser("upstream", help="Check pinned upstream sibling repositories")
+    up_sub = p_up.add_subparsers(dest="upstream_cmd", required=True)
+    p_up_chk = up_sub.add_parser("check", help="Compare local sibling repo HEADs against pinned_sha")
+    p_up_chk.add_argument("--hub", help="Auto-discovered if omitted")
+    p_up_chk.add_argument("--repo", default=".")
+    p_up_chk.add_argument("--strict", action="store_true", help="Also fail if a sibling repo is not checked out locally")
+    p_up_chk.add_argument("--json", action="store_true")
+
+    p_pr = sub.add_parser("pr-brief", help="Generate a Markdown PR description with branch/scope/verification audit")
+    p_pr.add_argument("--hub", help="Auto-discovered if omitted")
+    p_pr.add_argument("--module")
+    p_pr.add_argument("--repo", default=".")
+    p_pr.add_argument("--git-base", help="Base ref for ownership diff (default: origin/<default_base_branch> or auto)")
+    p_pr.add_argument("--target-branch", help="PR target branch to validate against default_base_branch")
+    p_pr.add_argument("--out", help="Write Markdown brief to file instead of stdout")
 
     p_chk = sub.add_parser("check", help="Run ownership + integrity checks")
     p_chk.add_argument("--hub", help="Auto-discovered if omitted")
@@ -619,6 +1015,12 @@ def main() -> int:
         return cmd_adr_new(args)
     if args.command == "board":
         return cmd_board_sync(args)
+    if args.command == "verify":
+        return cmd_verify(args)
+    if args.command == "upstream":
+        return cmd_upstream_check(args)
+    if args.command == "pr-brief":
+        return cmd_pr_brief(args)
     if args.command == "check":
         return cmd_check(args)
     if args.command == "digest":

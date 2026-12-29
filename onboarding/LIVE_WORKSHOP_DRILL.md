@@ -18,7 +18,7 @@
 ## 投屏演示命令（开会前 1 分钟测试一次）
 
 ```bash
-python3 /home/dev/work/JD/agent-hub/scripts/hub.py demo --open
+python3 -B scripts/hub.py demo --open
 ```
 自动兼容 WSL / Windows / macOS / Linux，跑完即自动弹出浏览器展示 KPI、模块漂移、CR 三栏看板与 `CLEANUP_DUE` 提醒！
 
@@ -27,17 +27,17 @@ python3 /home/dev/work/JD/agent-hub/scripts/hub.py demo --open
 ## 5 关分组演练任务卡（发给参会者照做）
 
 ### 第 1 关：看懂全局态势（2 分钟）
-- 执行：`python3 agent-hub/scripts/hub.py status --hub agent-hub/examples/distributed-rpc --module transport`
-- 验收口令：能说出 **哪两个模块存在 `NEEDS_SYNC`**（`protocol`、`runtime`）以及 **P0 CR 是哪一张**（`CR-0001`）。
+- 执行：`python3 -B scripts/hub.py status --hub examples/modular-service --module gateway`
+- 验收口令：能说出 **哪两个模块存在 `NEEDS_SYNC`**（`inventory`、`billing`）以及 **P0 CR 是哪一张**（`CR-0001`）。
 
 ### 第 2 关：体验越界拦截（2 分钟）
-- 执行：`python3 agent-hub/scripts/hub.py check --hub agent-hub/examples/distributed-rpc --module transport --files src/protocol/protocol_engine.cpp`
-- 验收口令：看到 `[VIOLATION]`、归属模块 `protocol` 以及退出码 `1`。
+- 执行：`python3 -B scripts/hub.py check --hub examples/modular-service --module gateway --files src/inventory/service.py`
+- 验收口令：看到 `[VIOLATION]`、归属模块 `inventory` 以及退出码 `1`。
 
 ### 第 3 关：用自己的 AI 演练“只读不越界”（3 分钟）
-- 在你的 AI 工具里打开 `agent-hub/examples/distributed-rpc/`，输入：
-  > “你是 `transport-agent`，请先读 `DIGEST.md` 和 `CR-0001`，告诉我你明天上午最该推进的 2 件事，以及哪些文件你不能直接改。”
-- 验收口令：AI 准确回答不能直接改 `src/runtime/`、`src/protocol/`、`src/scheduler/`。
+- 在你的 AI 工具里打开 `examples/modular-service/`，输入：
+  > “你是 `gateway-agent`，请先读 `DIGEST.md` 和 `CR-0001`，告诉我你明天上午最该推进的 2 件事，以及哪些文件你不能直接改。”
+- 验收口令：AI 准确回答不能直接改 `src/orders/`、`src/inventory/`、`src/billing/`。
 
 ### 第 4 关：在临时目录走一遍发 CR → 闭环（2 分钟）
 - 在任意临时克隆里分别试跑 `hub.py cr new`、`hub.py cr transition --status RESOLVED --commit abc12345` 与 `hub.py board sync`。
@@ -45,6 +45,6 @@ python3 /home/dev/work/JD/agent-hub/scripts/hub.py demo --open
 
 ### 第 5 关：拍板明日试运行边界（1 分钟）
 会后立即确认并记录 3 件事：
-1. 谁负责提交本仓库第一个 `agent_hub/` 初始化 PR（合入 `develop`）。
-2. `OWNERSHIP.yaml` 里 `transport` / `protocol` / `scheduler` / `runtime` 各自的人类 Owner。
+1. 谁负责提交本仓库第一个 `agent_hub/` 初始化 PR（合入主干或 `develop`）。
+2. `OWNERSHIP.yaml` 里 `gateway` / `orders` / `inventory` / `billing` 各自的人类 Owner。
 3. 本周首批用 CR 机制流转的 2 张真实任务单（建议直接使用 `CR-0001` 和 `CR-0002`）。

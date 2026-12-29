@@ -31,7 +31,7 @@ flowchart TB
     subgraph L2["L2: 边界与契约层"]
         OWN["OWNERSHIP.yaml (目录写权限白名单)"]
         REG["contracts/REGISTRY.yaml (契约版本与消费者台账)"]
-        HDR["代码仓 contracts/ 头文件 + static_assert"]
+        HDR["代码仓 contracts/ 契约定义 + Schema/类型校验"]
     end
 
     subgraph L3["L3: 多 Agent 协作执行层"]
@@ -64,7 +64,7 @@ flowchart TB
 | 层级 | 所在位置 | 核心职责 | 关键约束 |
 |---|---|---|---|
 | **L1 共享黑板** | 主仓 `agent_hub/`（或独立联邦仓） | 存储所有 Agent 共享的事实源：规则、状态卡、变更单、架构决策 | 纯文本（YAML/Markdown），天然随 `git pull` / PR 同步 |
-| **L2 边界与契约** | `OWNERSHIP.yaml` + `REGISTRY.yaml` + 真实头文件 | 唯一决定“谁能改哪个目录”与“接口当前长什么样” | 必须机器可读、编译期可校验（`static_assert` / Mock 测试） |
+| **L2 边界与契约** | `OWNERSHIP.yaml` + `REGISTRY.yaml` + 真实契约定义 | 唯一决定“谁能改哪个目录”与“接口当前长什么样” | 必须机器可读、自动化可校验（Schema 校验 / 契约测试） |
 | **L3 执行层** | 各自开发机上的任意 AI 工具 | 按角色分工完成代码实现、单测与跨模块提案 | **工具无关**：支持 Antigravity、Cursor、Claude Code、Codex |
 | **L4 自动裁判** | CI Pipeline / `pre-push` hook / Integrator Bot | 在合入前硬拦截越界修改、检出契约漂移、刷新 `DIGEST.md` | 不依赖 Agent “自觉”，由确定性脚本保底 |
 
@@ -128,5 +128,5 @@ flowchart LR
 | **1. 越界静默改码** | Agent 顺手“帮隔壁修个 bug”，埋下未审批回归 | `check_ownership.py` 在 `pre-push` 与 CI 双重拦截（退出码 `1`） |
 | **2. 无限共识循环** | 多 Agent 互评 PR 或群聊反复修改同一接口 | 异步 CR 单轮明确 `ACCEPTED/REJECTED`；同步会诊硬限制 `<= 3` 轮，未收敛强制升级人类拍板 |
 | **3. 上下文腐烂 / Token 爆炸** | 每次开工让 Agent 通读几十篇设计文档和他人代码 | 统一只读紧凑的 `board/DIGEST.md`（目标 `< 150` 行）+ 发给本模块的 `OPEN` CR |
-| **4. Mock 与真实契约漂移** | 单测全绿，真联调才发现 `Fake` 定义与真实头不一致 | `contracts/REGISTRY.yaml` 绑定真实头文件路径与 `static_assert` / `verify_cmd` |
+| **4. Mock 与真实契约漂移** | 单测全绿，真联调才发现 `Fake` 定义与真实契约不一致 | `contracts/REGISTRY.yaml` 绑定真实契约文件路径与 `verify_cmd` 校验命令 |
 | **5. 双边修改竞态** | 两个 Agent 同时编辑公共汇总文件导致冲突 | `board/<module>.yaml` **一模块一文件**（天然零冲突）；`DIGEST.md` 由 CI 单点自动生成，人类与模块 Agent 不手改 |

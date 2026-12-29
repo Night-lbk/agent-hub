@@ -1,0 +1,21 @@
+module: "gateway"
+agent_id: "gateway-agent"
+branch: "feat/gateway-routing-v2"
+head_sha: "a1b2c3d4"
+status: "READY_FOR_MERGE"
+updated_at: "2026-12-29"
+summary: "Unified request routing and trace_id header propagation completed."
+provided_interfaces:
+  - "ApiGateway"
+  - "RequestRouter"
+  - "HealthChecker"
+consumed_contracts:
+  service-api-contract: "1.2.0"
+temporary_shims:
+  CR-0002: "src/gateway/compat/inventory_adapter.py"
+blockers:
+  - "Waiting for billing CR-0001 and inventory CR-0002 to remove compatibility shim"
+related_crs: ["CR-0001", "CR-0002"]
+next_steps:
+  - "Merge gateway routing PR into main"
+  - "Remove inventory_adapter.py once CR-0002 is RESOLVED"

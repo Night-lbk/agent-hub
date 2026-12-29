@@ -9,6 +9,8 @@ alwaysApply: true
 2. Respect module boundaries: only edit files inside your module's `write_paths`, your own `agent_hub/board/<module>.yaml`, and CR files under `agent_hub/rfc/`.
 3. Never edit another module's code directly or delete CR files. Use:
    `python3 agent_hub/scripts/hub.py cr new --hub agent_hub --from <me> --to <target> --priority P1 --title "<summary>"`
-4. Before finishing, run:
-   - `python3 agent_hub/scripts/hub.py board sync --hub agent_hub --module <me>`
-   - `python3 agent_hub/scripts/hub.py check --hub agent_hub --git-base origin/main`
+4. Before finishing or opening a PR, run:
+   - `python3 -B agent_hub/scripts/hub.py board sync --hub agent_hub --module <me>`
+   - `python3 -B agent_hub/scripts/hub.py check --hub agent_hub --git-base auto`
+   - `python3 -B agent_hub/scripts/hub.py verify --hub agent_hub --module <me>`
+   - `python3 -B agent_hub/scripts/hub.py pr-brief --hub agent_hub --module <me>`

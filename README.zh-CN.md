@@ -90,23 +90,21 @@ python3 /path/to/agent-hub/scripts/hub.py init \
 
 ---
 
-## 5. v1.2.0 核心能力亮点
+## 5. v1.3.0 核心能力亮点
 
-- **跨平台一键弹出看板（`--open`）**：`hub.py demo --open` 与 `hub.py dashboard --open` 自动兼容 WSL / Windows / macOS / Linux，并新增 Windows 原生 `agent-hub.cmd`。
-- **交互式初始化向导**：`hub.py init --interactive` 通过问答零门槛生成配置、IDE 规则、Git Hook 与 CI。
-- **NUL 安全 Git 解析**：`--working-tree`、`--staged`、`--git-base` 全面采用 `-z` 分隔，彻底支持含空格、引号及中文的文件路径。
-- **双语原生支持（`--lang en|zh`）**：`DIGEST.md` 与 `DASHBOARD.html` 按 `OWNERSHIP.yaml` 的 `language` 字段自动切换中/英文（默认英文，面向更广开源用户）。
-- **交互式离线看板**：单文件 HTML 内置亮/暗主题切换与实时搜索筛选框（零外部 CDN）。
-- **全生命周期 CLI + `--json`**：覆盖 `init`、`doctor`、`status`、`cr new|list|transition`、`contract bump`、`adr new`、`board sync`、`check`、`digest`、`dashboard`、`version`。
-- **路径安全护栏**：`safe_resolve_under()` 防御 `board_file` / `hub_root` 的 `..` 路径穿越。
-- **CI 一键生成**：`--install-ci github|gitlab|both` 直接输出 GitHub Actions 或 GitLab/GitCode CI 门禁。
+- **跨仓基线校验（`hub.py upstream check`）**：在 `contracts/REGISTRY.yaml` 声明 `upstream_repos` 与 `pinned_sha`，一键检测关联兄弟仓 HEAD 漂移。
+- **契约与模块验证执行器（`hub.py verify`）**：统一运行 `verify_cmd` / `verify_cmds`，支持 `--dry-run`、`--timeout` 与 `--json`。
+- **PR 就绪简报（`hub.py pr-brief`）**：一键核验目标基线分支（`default_base_branch`）、越界/拆单建议（`[SCOPE_SPLIT_SUGGESTED]`）、契约升版与联动文档（`[CONTRACT_BUMP_MISSING]`、`linked_docs`）、堆叠 PR 待剥离提交（`strip_before_merge`）与验证证据。
+- **ADR 自动替代与完整性防漂移**：`adr new --status ACCEPTED --supersedes <OLD>` 自动将旧 ADR 置为 `SUPERSEDED`；`check_hub_integrity.py` 额外告警 `ADR_SUPERSEDE_DRIFT`、`STRIP_REQUIRED` 与 `VERIFICATION_STALE`。
+- **工程体验修复**：消除 `DIGEST.md` / `DASHBOARD.html` 尾随空格、恢复动态连续章节号与近期已关闭 CR、`init_hub.py` 自动写入 `.gitignore` 且忽略 `__pycache__/*.pyc`、`agent-hub.cmd` 优先使用 `py -3 -B`。
+- **v1.2.0 基础能力保留**：跨平台 `--open` 浏览器弹窗、交互式向导 `init --interactive`、NUL-safe `-z` Git 解析、中英双语、离线交互看板与 `safe_resolve_under()` 路径安全护栏。
 
 ---
 
 ## 5. 双技术栈完整示例
 
 - **Web 全栈示例（英文）：** [`examples/fullstack-webapp/`](examples/fullstack-webapp/OWNERSHIP.yaml) — [DIGEST.md](examples/fullstack-webapp/board/DIGEST.md) · [DASHBOARD.html](examples/fullstack-webapp/board/DASHBOARD.html)
-- **分布式 RPC 系统示例（中文）：** [`examples/distributed-rpc/`](examples/distributed-rpc/OWNERSHIP.yaml) — [DIGEST.md](examples/distributed-rpc/board/DIGEST.md) · [DASHBOARD.html](examples/distributed-rpc/board/DASHBOARD.html)
+- **模块化后端服务示例（中文）：** [`examples/modular-service/`](examples/modular-service/OWNERSHIP.yaml) — [DIGEST.md](examples/modular-service/board/DIGEST.md) · [DASHBOARD.html](examples/modular-service/board/DASHBOARD.html)
 
 ---
 

@@ -24,5 +24,5 @@ Run the full verification suite before opening a PR:
 ```bash
 python3 -m unittest discover -s tests -v
 python3 scripts/run_demo.py
-python3 scripts/check_hub_integrity.py --hub examples/distributed-rpc
+python3 -B scripts/check_hub_integrity.py --hub examples/modular-service
 ```

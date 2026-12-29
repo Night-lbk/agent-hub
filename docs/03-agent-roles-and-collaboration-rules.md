@@ -37,7 +37,7 @@
 
 ## 3. Contract Architect Agent 协作规则
 
-1. **契约优先于实现**：任何新增跨模块能力，先合入小体积的契约 PR（含完整注释 + 默认值 + 编译期 `static_assert` / Mock 合规校验），再由各模块 Agent 并行实现。
+1. **契约优先于实现**：任何新增跨模块能力，先合入小体积的契约 PR（含完整注释 + 默认值 + Schema / 契约合规校验），再由各模块 Agent 并行实现。
 2. **禁止“未登记先改”**：修改 `contract_paths` 下任意文件时，必须同步更新 `contracts/REGISTRY.yaml` 中的 `current_version` 与 `updated_at`。
 3. **破坏性变更保护**：若为 `MAJOR` 升级，必须在 PR 描述中列出 `REGISTRY.yaml` 中所有 `consumers`，并附带对应的适配 CR 编号或迁移指南。
 4. **杜绝双套定义**：发现某模块私自拷贝结构体或保留过期 `Fake` 定义时，直接向该模块发 `P1` CR 要求收敛至单一契约源。

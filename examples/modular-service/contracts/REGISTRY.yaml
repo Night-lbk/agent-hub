@@ -1,0 +1,25 @@
+version: "1"
+contracts:
+  service-api-contract:
+    current_version: "1.2.0"
+    owner: "gateway"
+    files:
+      - "src/contracts/service_api.yaml"
+    consumers: ["orders", "inventory", "billing"]
+    linked_docs:
+      - "docs/architecture/service_api.md"
+    verify_cmd: "python3 -m unittest discover -s tests/contracts"
+    summary: "Shared internal service API contract including trace_id and idempotency keys"
+    updated_at: "2026-12-29"
+
+  event-schema:
+    current_version: "1.1.0"
+    owner: "orders"
+    files:
+      - "src/contracts/order_events.json"
+    consumers: ["inventory", "billing"]
+    linked_docs:
+      - "docs/architecture/event_schema.md"
+    verify_cmd: "python3 -m unittest discover -s tests/events"
+    summary: "Domain event payload schema and batch size limits (MAX_BATCH_SIZE=100)"
+    updated_at: "2026-12-29"

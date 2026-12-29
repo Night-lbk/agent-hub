@@ -8,7 +8,7 @@
 
 | 维度 | 模式 A：单仓内嵌 `agent_hub/`（**推荐起步**） | 模式 B：独立联邦 Hub 仓 |
 |---|---|---|
-| **适用场景** | 主要模块都在同一个 Git 仓内（如 `monorepo` 的 `transport`/`protocol`/`scheduler`/`runtime`） | 需要同时协调多个独立仓库（如 `repo-a` + `repo-b` + `repo-c`） |
+| **适用场景** | 主要模块都在同一个 Git 仓内（如 `monorepo` 的 `gateway`/`orders`/`inventory`/`billing`） | 需要同时协调多个独立仓库（如 `repo-a` + `repo-b` + `repo-c`） |
 | **优势** | 与代码**同分支、同 PR、零跨仓同步延迟**；Agent 开工只需一次 `git pull` | 跨仓单一事实源；独立权限控制，避免业务仓提交噪声 |
 | **成本** | 极低（10 分钟落地） | 中（需配置跨仓 SHA 引用与 Webhook 同步） |
 | **建议** | 团队先用模式 A 跑通；多仓耦合增强后将 `contracts/REGISTRY.yaml` 上移至联邦仓，各仓保留各自 `OWNERSHIP.yaml` | — |
@@ -56,9 +56,9 @@ agent_hub_ownership:
 name: Agent Hub Gate
 on:
   pull_request:
-    branches: [main, develop, develop]
+    branches: [main, develop]
   push:
-    branches: [main, develop, develop]
+    branches: [main, develop]
     paths: ["agent_hub/**", "src/contracts/**"]
 
 jobs:
@@ -87,7 +87,7 @@ jobs:
 
 ## 4. 本地 `pre-push` Hook（最先拦住 Agent 越界）
 
-将以下内容保存为 `.git/hooks/pre-push`（赋予执行权限 `chmod +x`），每个开发者设置一次 `git config agent.module transport`：
+将以下内容保存为 `.git/hooks/pre-push`（赋予执行权限 `chmod +x`），每个开发者设置一次 `git config agent.module gateway`：
 
 ```bash
 #!/usr/bin/env bash

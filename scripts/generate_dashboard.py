@@ -118,13 +118,31 @@ def generate_dashboard(hub_dir: Path, out_path: Path | None = None, lang: str | 
 
     module_rows: List[str] = []
     for mod_name, msnap in sorted(snap.modules.items()):
+        badges: List[str] = []
         if msnap.drifts:
-            sync_html = "".join(
-                f'<span class="badge warn">NEEDS_SYNC {_esc(d.contract_id)}: {_esc(d.adapted_version)} → {_esc(d.current_version)}</span> '
-                for d in msnap.drifts
-            )
+            for d in msnap.drifts:
+                badges.append(
+                    f'<span class="badge warn">NEEDS_SYNC {_esc(d.contract_id)}: {_esc(d.adapted_version)} → {_esc(d.current_version)}</span>'
+                )
         else:
-            sync_html = '<span class="badge ok">OK</span>'
+            badges.append('<span class="badge ok">OK</span>')
+        if msnap.strip_before_merge:
+            badges.append(f'<span class="badge err">STRIP_PENDING ({len(msnap.strip_before_merge)})</span>')
+        if msnap.verification:
+            v_sha = str(msnap.verification.get("sha", "")).strip()
+            v_st = str(msnap.verification.get("status", "")).strip().upper()
+            v_profs = msnap.verification.get("profiles", [])
+            prof_txt = ", ".join(str(p) for p in v_profs) if isinstance(v_profs, list) and v_profs else v_st
+            sha_ok = (
+                bool(v_sha)
+                and msnap.head_sha not in {"", "?", "TBD"}
+                and (msnap.head_sha.startswith(v_sha) or v_sha.startswith(msnap.head_sha))
+            )
+            if v_st == "PASS" and (sha_ok or msnap.head_sha in {"", "?", "TBD"}):
+                badges.append(f'<span class="badge ok">VERIFIED: {_esc(prof_txt)}</span>')
+            else:
+                badges.append(f'<span class="badge warn">VERIFY_STALE</span>')
+        sync_html = " ".join(badges)
         blockers = "<br>".join(_esc(b) for b in msnap.blockers) or "—"
         st_cls = "ok" if msnap.status == "READY_FOR_MERGE" else ("err" if msnap.status == "BLOCKED" else "info")
         module_rows.append(
@@ -160,12 +178,23 @@ def generate_dashboard(hub_dir: Path, out_path: Path | None = None, lang: str | 
         or f'<p class="muted">{_esc(t["none"])}</p>'
     )
 
+    def _contract_files_cell(cs) -> str:
+        parts = [f"<code>{_esc(f)}</code>" for f in cs.files]
+        if cs.linked_docs:
+            parts.append(f'<div class="muted">docs: {_esc(", ".join(cs.linked_docs))}</div>')
+        if cs.verify_cmd:
+            parts.append(f'<div class="muted">verify: <code>{_esc(cs.verify_cmd)}</code></div>')
+        return "<br>".join(parts)
+
     contract_rows = "".join(
         f'<tr class="filter-item"><td><code>{_esc(cid)}</code></td><td><strong>{_esc(cs.current_version)}</strong></td>'
         f"<td>{_esc(cs.owner)}</td><td>{_esc(', '.join(cs.consumers))}</td>"
-        f"<td>{_esc(', '.join(cs.files))}</td></tr>"
+        f"<td>{_contract_files_cell(cs)}</td></tr>"
         for cid, cs in sorted(snap.contracts.items())
     )
+    sub_text = t["sub"]
+    if snap.default_base_branch:
+        sub_text += f" · base: {snap.default_base_branch}"
     adr_rows = "".join(
         f'<li class="filter-item"><code>{_esc(a.id)}</code> <span class="badge info">{_esc(a.status)}</span> {_esc(a.title)}</li>'
         for a in snap.adrs
@@ -226,7 +255,7 @@ def generate_dashboard(hub_dir: Path, out_path: Path | None = None, lang: str | 
   <header>
     <div>
       <h1>{_esc(snap.project)} — {_esc(t['page'])}</h1>
-      <p class="sub">{_esc(t['sub'])}</p>
+      <p class="sub">{_esc(sub_text)}</p>
     </div>
     <button id="themeBtn" type="button">{_esc(t['theme'])}</button>
   </header>
@@ -291,6 +320,7 @@ def generate_dashboard(hub_dir: Path, out_path: Path | None = None, lang: str | 
 </body>
 </html>
 """
+    doc = "\n".join(line.rstrip() for line in doc.splitlines()) + "\n"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(doc, encoding="utf-8")
     return target

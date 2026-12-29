@@ -1,0 +1,18 @@
+module: "inventory"
+agent_id: "inventory-agent"
+branch: "feat/inventory-reserve"
+head_sha: "e5f6a7b8"
+status: "ACTIVE"
+updated_at: "2026-12-29"
+summary: "Reservation engine active; pending trace_id and idempotency key propagation."
+provided_interfaces:
+  - "InventoryService"
+  - "StockAllocator"
+consumed_contracts:
+  service-api-contract: "1.0.0"
+  event-schema: "1.1.0"
+blockers: []
+related_crs: ["CR-0002"]
+next_steps:
+  - "Process CR-0002: propagate trace_id and idempotency key in InventoryService::Reserve"
+  - "Bump consumed_contracts.service-api-contract to 1.2.0 after sync"

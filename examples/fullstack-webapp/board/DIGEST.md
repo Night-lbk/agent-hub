@@ -1,6 +1,6 @@
 # fullstack-webapp-demo — Agent Hub DIGEST
 
-> **Auto-generated — do not edit by hand.** Source: `generate_digest.py`  
+> **Auto-generated — do not edit by hand.** Source: `generate_digest.py`
 > **Startup read order:** This file -> `OPEN/ACCEPTED` CRs targeting your module -> relevant `ACCEPTED` ADRs.
 
 ## 1. Shared Contracts

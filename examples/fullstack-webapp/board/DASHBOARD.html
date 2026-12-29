@@ -73,7 +73,7 @@
   <section>
     <h2>Module Status</h2>
     <table><thead><tr><th>Module</th><th>Status</th><th>Branch / SHA</th><th>Contract Sync</th><th>Blockers</th></tr></thead>
-    <tbody><tr class="filter-item"><td><strong>backend</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/checkout-idempotency</code> @ <code>9b1d7e20</code></td><td><span class="badge ok">OK</span></td><td>CR-0002: worker retries can double-charge without idempotency key</td></tr><tr class="filter-item"><td><strong>frontend</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/orders-infinite-scroll</code> @ <code>4f2a9c11</code></td><td><span class="badge warn">NEEDS_SYNC openapi-v1: 1.2.0 → 1.3.0</span> </td><td>Waiting for backend CR-0001 cursor pagination field</td></tr><tr class="filter-item"><td><strong>worker</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>fix/payment-retry-queue</code> @ <code>77a3c8d2</code></td><td><span class="badge warn">NEEDS_SYNC shared-ts-types: 1.1.0 → 1.2.0</span> </td><td>CR-0002 P0 idempotency check pending</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><strong>backend</strong></td><td><span class="badge ok">READY_FOR_MERGE</span></td><td><code>feat/checkout-idempotency</code> @ <code>9b1d7e20</code></td><td><span class="badge ok">OK</span></td><td>CR-0002: worker retries can double-charge without idempotency key</td></tr><tr class="filter-item"><td><strong>frontend</strong></td><td><span class="badge info">ACTIVE</span></td><td><code>feat/orders-infinite-scroll</code> @ <code>4f2a9c11</code></td><td><span class="badge warn">NEEDS_SYNC openapi-v1: 1.2.0 → 1.3.0</span></td><td>Waiting for backend CR-0001 cursor pagination field</td></tr><tr class="filter-item"><td><strong>worker</strong></td><td><span class="badge err">BLOCKED</span></td><td><code>fix/payment-retry-queue</code> @ <code>77a3c8d2</code></td><td><span class="badge warn">NEEDS_SYNC shared-ts-types: 1.1.0 → 1.2.0</span></td><td>CR-0002 P0 idempotency check pending</td></tr></tbody></table>
   </section>
 
   <section>
@@ -90,7 +90,7 @@
   <section>
     <h2>Shared Contract Registry</h2>
     <table><thead><tr><th>Contract ID</th><th>Version</th><th>Owner</th><th>Consumers</th><th>Files</th></tr></thead>
-    <tbody><tr class="filter-item"><td><code>openapi-v1</code></td><td><strong>1.3.0</strong></td><td>backend</td><td>frontend, backend</td><td>packages/contracts/openapi.yaml</td></tr><tr class="filter-item"><td><code>shared-ts-types</code></td><td><strong>1.2.0</strong></td><td>platform</td><td>frontend, backend, worker</td><td>packages/contracts/types.ts</td></tr></tbody></table>
+    <tbody><tr class="filter-item"><td><code>openapi-v1</code></td><td><strong>1.3.0</strong></td><td>backend</td><td>frontend, backend</td><td><code>packages/contracts/openapi.yaml</code><br><div class="muted">verify: <code>npx @redocly/cli lint packages/contracts/openapi.yaml</code></div></td></tr><tr class="filter-item"><td><code>shared-ts-types</code></td><td><strong>1.2.0</strong></td><td>platform</td><td>frontend, backend, worker</td><td><code>packages/contracts/types.ts</code><br><div class="muted">verify: <code>npx tsc --noEmit -p packages/contracts/tsconfig.json</code></div></td></tr></tbody></table>
   </section>
 
   <section>

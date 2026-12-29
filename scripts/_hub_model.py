@@ -25,7 +25,7 @@ from _hub_parser import (
     parse_semver,
 )
 
-HUB_VERSION = "1.2.0"
+HUB_VERSION = "1.3.0"
 PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
 
@@ -176,6 +176,15 @@ class ContractSpec:
     summary: str = ""
     verify_cmd: str = ""
     updated_at: str = ""
+    linked_docs: List[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class UpstreamRepoPin:
+    name: str
+    path: str
+    pinned_sha: str
+    notes: str = ""
 
 
 @dataclass(frozen=True)
@@ -239,6 +248,10 @@ class ModuleSnapshot:
     related_crs: List[str]
     drifts: List[ContractDrift]
     shims: List[ShimStatus]
+    verify_cmds: List[str] = field(default_factory=list)
+    stacked_on: str = ""
+    strip_before_merge: Dict[str, str] = field(default_factory=dict)
+    verification: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -247,6 +260,8 @@ class HubSnapshot:
     project: str
     hub_root: str
     language: str = "en"
+    default_base_branch: str = ""
+    upstream_repos: Dict[str, UpstreamRepoPin] = field(default_factory=dict)
     contracts: Dict[str, ContractSpec] = field(default_factory=dict)
     modules: Dict[str, ModuleSnapshot] = field(default_factory=dict)
     crs: List[CrRecord] = field(default_factory=list)
@@ -275,14 +290,18 @@ class HubSnapshot:
     @property
     def closed_crs(self) -> List[CrRecord]:
         return sorted(
-            [cr for cr in self.crs if cr.status in {"RESOLVED", "REJECTED"}],
-            key=lambda x: (x.updated_at, x.id),
+            [cr for cr in self.crs if cr.status in {"RESOLVED", "REJECTED", "DEFERRED"}],
+            key=lambda x: (x.updated_at or "", x.id),
             reverse=True,
         )
 
     @property
     def cleanup_due_shims(self) -> List[ShimStatus]:
         return [s for s in self.shims if s.cleanup_due]
+
+    @property
+    def strip_required_modules(self) -> List[ModuleSnapshot]:
+        return [m for _, m in sorted(self.modules.items()) if m.strip_before_merge]
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -291,16 +310,21 @@ class HubSnapshot:
             "project": self.project,
             "hub_root": self.hub_root,
             "language": self.language,
+            "default_base_branch": self.default_base_branch,
             "summary": {
                 "modules": len(self.modules),
                 "contracts": len(self.contracts),
+                "upstream_repos": len(self.upstream_repos),
                 "crs": len(self.crs),
                 "active_high_crs": len(self.active_high_crs),
+                "closed_crs": len(self.closed_crs),
                 "drifts": len(self.drifts),
                 "cleanup_due_shims": len(self.cleanup_due_shims),
+                "strip_required_modules": len(self.strip_required_modules),
                 "errors": len(self.errors),
                 "warnings": len(self.warnings),
             },
+            "upstream_repos": {k: asdict(v) for k, v in sorted(self.upstream_repos.items())},
             "contracts": {k: asdict(v) for k, v in sorted(self.contracts.items())},
             "modules": {k: asdict(v) for k, v in sorted(self.modules.items())},
             "crs": [asdict(c) for c in self.crs],
@@ -335,6 +359,7 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
             snap.errors.append(f"OWNERSHIP.yaml 'hub_root' must not contain '..': '{snap.hub_root}'")
         lang = str(ownership.get("language", "en")).lower()
         snap.language = lang if lang in {"en", "zh"} else "en"
+        snap.default_base_branch = str(ownership.get("default_base_branch", "")).strip()
         mods = ownership.get("modules", {})
         if not isinstance(mods, dict) or not mods:
             snap.errors.append("OWNERSHIP.yaml 'modules' must be a non-empty mapping")
@@ -376,7 +401,31 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                     summary=str(ccfg.get("summary", "")),
                     verify_cmd=str(ccfg.get("verify_cmd", "")),
                     updated_at=str(ccfg.get("updated_at", "")),
+                    linked_docs=[str(d) for d in ccfg.get("linked_docs", [])]
+                    if isinstance(ccfg.get("linked_docs"), list)
+                    else [],
                 )
+        raw_upstream = reg.get("upstream_repos", {})
+        if raw_upstream:
+            if not isinstance(raw_upstream, dict):
+                snap.errors.append("contracts/REGISTRY.yaml 'upstream_repos' must be a mapping")
+            else:
+                for u_name, u_cfg in sorted(raw_upstream.items()):
+                    if not isinstance(u_cfg, dict):
+                        snap.errors.append(f"REGISTRY.yaml upstream_repos '{u_name}' must be a mapping")
+                        continue
+                    u_path = str(u_cfg.get("path", "")).strip()
+                    u_sha = str(u_cfg.get("pinned_sha", "")).strip()
+                    if not u_path:
+                        snap.errors.append(f"REGISTRY.yaml upstream_repos '{u_name}' missing 'path'")
+                    if not u_sha:
+                        snap.errors.append(f"REGISTRY.yaml upstream_repos '{u_name}' missing 'pinned_sha'")
+                    snap.upstream_repos[str(u_name)] = UpstreamRepoPin(
+                        name=str(u_name),
+                        path=u_path,
+                        pinned_sha=u_sha,
+                        notes=str(u_cfg.get("notes", "")),
+                    )
     except HubParseError as exc:
         snap.errors.append(str(exc))
 
@@ -525,6 +574,47 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                     mod_shims.append(ss)
                     snap.shims.append(ss)
 
+        verify_cmds = (
+            [str(x) for x in cfg.get("verify_cmds", [])]
+            if isinstance(cfg.get("verify_cmds"), list)
+            else []
+        )
+        stacked_on = str(board.get("stacked_on", "")).strip()
+        strip_raw = board.get("strip_before_merge", {})
+        strip_map: Dict[str, str] = {}
+        if strip_raw:
+            if not isinstance(strip_raw, dict):
+                snap.errors.append(f"{board_file.name}: 'strip_before_merge' must be a mapping of {{sha: reason}}")
+            else:
+                strip_map = {str(k): str(v) for k, v in sorted(strip_raw.items())}
+        verif_raw = board.get("verification", {})
+        verif_map: Dict[str, Any] = {}
+        if verif_raw:
+            if not isinstance(verif_raw, dict):
+                snap.errors.append(f"{board_file.name}: 'verification' must be a mapping")
+            else:
+                verif_map = dict(verif_raw)
+
+        head_sha = str(board.get("head_sha", "?"))
+        if st == "READY_FOR_MERGE" and strip_map:
+            shas_txt = ", ".join(sorted(strip_map.keys()))
+            snap.warnings.append(
+                f"STRIP_REQUIRED: module '{mod}' is READY_FOR_MERGE but still has strip_before_merge commits ({shas_txt})"
+            )
+        if st == "READY_FOR_MERGE" and verif_map:
+            v_sha = str(verif_map.get("sha", "")).strip()
+            v_status = str(verif_map.get("status", "")).strip().upper()
+            sha_mismatch = (
+                bool(v_sha)
+                and head_sha not in {"", "?", "TBD"}
+                and not (head_sha.startswith(v_sha) or v_sha.startswith(head_sha))
+            )
+            if v_status != "PASS" or sha_mismatch:
+                snap.warnings.append(
+                    f"VERIFICATION_STALE: module '{mod}' verification ({v_status or 'UNKNOWN'}@{v_sha or '?'}) "
+                    f"does not match HEAD {head_sha}"
+                )
+
         snap.modules[mod] = ModuleSnapshot(
             name=mod,
             agent_id=str(board.get("agent_id", cfg.get("agent_id", ""))),
@@ -534,17 +624,22 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
             board_present=True,
             status=st,
             branch=str(board.get("branch", "?")),
-            head_sha=str(board.get("head_sha", "?")),
+            head_sha=head_sha,
             summary=str(board.get("summary", "")),
             consumed_contracts=consumed,
             blockers=[str(x) for x in board.get("blockers", [])] if isinstance(board.get("blockers"), list) else [],
             related_crs=[str(x) for x in board.get("related_crs", [])] if isinstance(board.get("related_crs"), list) else [],
             drifts=mod_drifts,
             shims=mod_shims,
+            verify_cmds=verify_cmds,
+            stacked_on=stacked_on,
+            strip_before_merge=strip_map,
+            verification=verif_map,
         )
 
     # 5. decisions/ADR-*.md
     adr_dir = resolved / "decisions"
+    adr_by_id: Dict[str, AdrRecord] = {}
     if adr_dir.is_dir():
         for adr_path in sorted(adr_dir.glob("ADR-*.md")):
             try:
@@ -555,18 +650,27 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
             st = str(fm.get("status", ""))
             if st not in VALID_ADR_STATUS:
                 snap.errors.append(f"{adr_path.name}: invalid ADR status '{st}'")
-            snap.adrs.append(
-                AdrRecord(
-                    id=str(fm.get("id", adr_path.stem)),
-                    title=str(fm.get("title", "")),
-                    status=st,
-                    file_name=adr_path.name,
-                    affected_modules=[str(x) for x in fm.get("affected_modules", [])]
-                    if isinstance(fm.get("affected_modules"), list)
-                    else [],
-                    owners=[str(x) for x in fm.get("owners", [])] if isinstance(fm.get("owners"), list) else [],
-                    supersedes=str(fm.get("supersedes", "")),
-                )
+            rec = AdrRecord(
+                id=str(fm.get("id", adr_path.stem)),
+                title=str(fm.get("title", "")),
+                status=st,
+                file_name=adr_path.name,
+                affected_modules=[str(x) for x in fm.get("affected_modules", [])]
+                if isinstance(fm.get("affected_modules"), list)
+                else [],
+                owners=[str(x) for x in fm.get("owners", [])] if isinstance(fm.get("owners"), list) else [],
+                supersedes=str(fm.get("supersedes", "")).strip(),
             )
+            snap.adrs.append(rec)
+            adr_by_id[rec.id] = rec
+
+    for adr in snap.adrs:
+        if adr.status == "ACCEPTED" and adr.supersedes:
+            old_adr = adr_by_id.get(adr.supersedes)
+            if old_adr and old_adr.status == "ACCEPTED":
+                snap.warnings.append(
+                    f"ADR_SUPERSEDE_DRIFT: {adr.id} supersedes {old_adr.id}, "
+                    f"but {old_adr.id} is still ACCEPTED (mark SUPERSEDED)"
+                )
 
     return snap

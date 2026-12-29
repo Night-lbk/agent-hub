@@ -26,7 +26,7 @@ jobs:
         run: python3 scripts/run_demo.py
       - name: Validate both showcase examples (EN & ZH)
         run: |
-          python3 scripts/check_hub_integrity.py --hub examples/fullstack-webapp
-          python3 scripts/check_hub_integrity.py --hub examples/distributed-rpc
-          python3 scripts/hub.py status --hub examples/fullstack-webapp --json >/dev/null
-          python3 scripts/hub.py status --hub examples/distributed-rpc --json >/dev/null
+          python3 -B scripts/check_hub_integrity.py --hub examples/fullstack-webapp
+          python3 -B scripts/check_hub_integrity.py --hub examples/modular-service
+          python3 -B scripts/hub.py status --hub examples/fullstack-webapp --json >/dev/null
+          python3 -B scripts/hub.py status --hub examples/modular-service --json >/dev/null

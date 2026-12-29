@@ -13,6 +13,7 @@
    以及相关的 `ACCEPTED` ADR。若本模块标为 `NEEDS_SYNC`，先提醒我优先适配新契约。
 3. **跨模块协作**：遇到其他模块的 bug、缺字段或常量错误，立刻在 `agent_hub/rfc/` 新建 `CR-XXXX.md`
    （含精确行号、证据、最小建议 diff 与验证断言），并在 `board/<MODULE>.yaml` 登记，不要越界改码。
-4. **收工必验证**：在提交前运行 `check_ownership.py --module <MODULE> --git-base <BASE_BRANCH>` 和
-   `check_hub_integrity.py`，并更新 `agent_hub/board/<MODULE>.yaml` 的分支、SHA、契约版本与下一步。
+4. **收工与提 PR 必验证**：运行 `hub.py check --module <MODULE> --git-base auto`、`hub.py verify --module <MODULE>`
+   （有跨仓依赖时加跑 `hub.py upstream check`），并通过 `hub.py board sync --verify-profiles ... --verify-status PASS`
+   记录验证证据与 `strip_before_merge`（如有堆叠基线提交）。提 PR 前用 `hub.py pr-brief` 核对目标分支。
 ```

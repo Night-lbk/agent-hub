@@ -1,0 +1,16 @@
+module: "orders"
+agent_id: "orders-agent"
+branch: "feat/orders-batch-events"
+head_sha: "c9d0e1f2"
+status: "ACTIVE"
+updated_at: "2026-12-29"
+summary: "Order event publisher aligned with service-api-contract 1.2.0 and event-schema 1.1.0."
+provided_interfaces:
+  - "OrderService"
+  - "OrderEventPublisher"
+consumed_contracts:
+  service-api-contract: "1.2.0"
+blockers: []
+related_crs: ["CR-0001"]
+next_steps:
+  - "Verify batch export alignment once billing resolves CR-0001"

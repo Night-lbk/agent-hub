@@ -1,0 +1,64 @@
+version: "1"
+project: "modular-service-demo"
+hub_root: "agent_hub"
+language: "zh"
+default_base_branch: "main"
+
+contract_paths:
+  - "src/contracts/**"
+
+shared_paths:
+  - "agent_hub/rfc/**"
+  - "agent_hub/decisions/**"
+
+contract_architects:
+  - "@platform-architect"
+
+modules:
+  gateway:
+    agent_id: "gateway-agent"
+    owners: ["@gateway-owner"]
+    write_paths:
+      - "src/gateway/**"
+      - "test/gateway/**"
+    readonly_deps: ["orders", "inventory"]
+    verify_cmds:
+      - "python3 -m unittest discover -s test/gateway"
+    board_file: "board/gateway.yaml"
+    approval_required: true
+
+  orders:
+    agent_id: "orders-agent"
+    owners: ["@orders-owner"]
+    write_paths:
+      - "src/orders/**"
+      - "test/orders/**"
+    readonly_deps: ["inventory", "billing"]
+    verify_cmds:
+      - "python3 -m unittest discover -s test/orders"
+    board_file: "board/orders.yaml"
+    approval_required: true
+
+  inventory:
+    agent_id: "inventory-agent"
+    owners: ["@inventory-owner"]
+    write_paths:
+      - "src/inventory/**"
+      - "test/inventory/**"
+    readonly_deps: []
+    verify_cmds:
+      - "python3 -m unittest discover -s test/inventory"
+    board_file: "board/inventory.yaml"
+    approval_required: true
+
+  billing:
+    agent_id: "billing-agent"
+    owners: ["@billing-owner"]
+    write_paths:
+      - "src/billing/**"
+      - "test/billing/**"
+    readonly_deps: ["orders"]
+    verify_cmds:
+      - "python3 -m unittest discover -s test/billing"
+    board_file: "board/billing.yaml"
+    approval_required: true

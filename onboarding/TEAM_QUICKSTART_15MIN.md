@@ -15,11 +15,11 @@
 假设仓库已经通过 `init_hub.py` 初始化了 `agent_hub/`：
 
 ```bash
-# 1) 告诉 git 你负责哪个模块（例如 transport / protocol / scheduler / runtime）
+# 1) 告诉 git 你负责哪个模块（例如 gateway / orders / inventory / billing）
 git config agent.module <你的模块名>
 
 # 2) （可选）启用本地防越界 pre-push 钩子
-python3 agent_hub/scripts/hub.py init --target . --project <项目名> --modules transport,protocol,scheduler,runtime --install-hook --install-ide-rules --module-me <你的模块名>
+python3 -B agent_hub/scripts/hub.py init --target . --project <项目名> --modules gateway,orders,inventory,billing --install-hook --install-ide-rules --module-me <你的模块名>
 # 注意：若仓库已有定制过的 OWNERSHIP.yaml，不要加 --force，只需手动复制 pre-push 钩子即可。
 
 # 3) 一键体检
@@ -66,4 +66,4 @@ python3 agent_hub/scripts/hub.py doctor --hub agent_hub --repo .
 3. **Q：两个人同时跑 `DIGEST.md` 会冲突吗？**
    - **A：** v1.0 的 `DIGEST.md` 默认**不含时间戳**，确定性输出，极大降低冲突；真遇到冲突直接重新跑一次 `hub.py digest` 覆盖即可。
 4. **Q：CR 编号会撞车吗？**
-   - **A：** 不会。`hub.py cr new` 默认生成 `CR-<日期>-<发起模块>-<序号>`（如 `CR-20261229-transport-01`），且 CI 会拦截重复 ID。
+   - **A：** 不会。`hub.py cr new` 默认生成 `CR-<日期>-<发起模块>-<序号>`（如 `CR-20261229-gateway-01`），且 CI 会拦截重复 ID。

@@ -1,6 +1,7 @@
 version: "1"
 project: "my-project"
 hub_root: "agent_hub"
+default_base_branch: "main"
 
 # 公共契约路径：任何模块触碰这些路径都会触发双签提醒
 contract_paths:
@@ -22,6 +23,7 @@ modules:
       - "src/module_a/**"
       - "test/module_a/**"
     readonly_deps: []
+    verify_cmds: []
     board_file: "board/module_a.yaml"
     approval_required: true
 
@@ -32,5 +34,6 @@ modules:
       - "src/module_b/**"
       - "test/module_b/**"
     readonly_deps: ["module_a"]
+    verify_cmds: []
     board_file: "board/module_b.yaml"
     approval_required: true
