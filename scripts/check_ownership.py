@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Check whether changed files stay within the declaring module's ownership boundaries."""
 
 from __future__ import annotations

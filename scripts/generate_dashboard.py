@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Generate a clean, minimalist single-file offline HTML dashboard (EN/ZH, search, quick filters, theme toggle)."""
 
 from __future__ import annotations

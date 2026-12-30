@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Validate agent_hub integrity using the shared _hub_model snapshot loader."""
 
 from __future__ import annotations

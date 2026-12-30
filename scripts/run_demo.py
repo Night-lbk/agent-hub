@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """30-second live end-to-end demo of Agent Hub inside a temporary real Git repo."""
 
 from __future__ import annotations

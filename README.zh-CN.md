@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT + NO CLAUDE](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-red.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-zero%20(stdlib%20only)-brightgreen.svg)](pyproject.toml)
 [![CI](https://github.com/Night-lbk/agent-hub/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
@@ -120,4 +120,4 @@ python3 /path/to/agent-hub/scripts/hub.py init \
 
 欢迎提交 Issue 与 PR！请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)、[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)、[SECURITY.md](SECURITY.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）许可。

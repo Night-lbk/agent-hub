@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Zero-dependency lightweight YAML subset and Markdown frontmatter parser/serializer."""
 
 from __future__ import annotations

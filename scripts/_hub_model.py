@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Unified domain model, path-safety helpers, and single-pass loader for Agent Hub."""
 
 from __future__ import annotations

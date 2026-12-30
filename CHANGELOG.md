@@ -2,6 +2,11 @@
 
 All notable changes to Agent Hub are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **License**: adopted the **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`) across `LICENSE`, `pyproject.toml`, `README*.md`, `CONTRIBUTING.md`, and all SPDX script/test headers.
+
 ## [1.3.1] - 2026-12-29
 
 ### Added

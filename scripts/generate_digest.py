@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Generate a deterministic compact board/DIGEST.md (English or Chinese)."""
 
 from __future__ import annotations

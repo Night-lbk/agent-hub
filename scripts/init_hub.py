@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Initialize a standalone agent_hub/ workspace inside any repository with stack presets."""
 
 from __future__ import annotations
