@@ -262,12 +262,15 @@ def generate_dashboard(hub_dir: Path, out_path: Path | None = None, lang: str | 
             items.append(f'<div class="meta-line muted">verify: <code>{_esc(cs.verify_cmd)}</code></div>')
         return "".join(items)
 
+    def _consumer_chips(cs) -> str:
+        return "".join(f'<span class="micro-chip">{_esc(c)}</span>' for c in cs.consumers)
+
     contract_rows = "".join(
         '<tr class="filter-item">'
         f'<td><code class="id">{_esc(cid)}</code></td>'
         f'<td>{_pill("v" + cs.current_version, "info")}</td>'
         f'<td>{_esc(cs.owner)}</td>'
-        f'<td><div class="chip-row">{"".join(f"<span class=\"micro-chip\">{_esc(c)}</span>" for c in cs.consumers)}</div></td>'
+        f'<td><div class="chip-row">{_consumer_chips(cs)}</div></td>'
         f'<td>{_contract_files_cell(cs)}</td></tr>'
         for cid, cs in sorted(snap.contracts.items())
     )
