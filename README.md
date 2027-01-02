@@ -21,6 +21,7 @@ Stop letting AI agents accidentally edit another teammate's module, silently dri
 | **Silent contract / ABI drift** — Frontend, backend, or system agents copy stale types or constants | Single-source `contracts/REGISTRY.yaml` + SemVer `contract bump` automatically flags every outdated consumer as `NEEDS_SYNC` |
 | **Temporary glue becomes permanent debt** — Workarounds stay long after upstream ships the fix | `temporary_shims` links local compat code to a CR ID; as soon as the CR is `RESOLVED`, CI emits `[CLEANUP_DUE]` |
 | **Context loss & token bloat** — Every new chat session misses what other modules changed | Deterministic, merge-conflict-free `board/DIGEST.md` gives any AI agent global awareness in ~30 lines |
+| **Hand-assembling cross-session prompts** — Humans act as a message queue re-explaining constraints after switching worktrees | Pull-based `hub.py handoff --module <me>` emits a compact EN/ZH 3-zone task brief (Checklist, CR/ADR notes, safe closeout commands) or `UP_TO_DATE` |
 | **Repeatedly reversed decisions** — Tomorrow's agent undoes today's architecture decision | Lightweight `decisions/ADR-*.md` records accepted invariants that agents must check before editing |
 
 ## Who Is This For?
@@ -34,7 +35,7 @@ Stop letting AI agents accidentally edit another teammate's module, silently dri
 ## How It Works in 3 Steps
 
 1. **Draw the lines** — `OWNERSHIP.yaml` lists which folder belongs to which module (and which AI agent).
-2. **Sync from one short page** — Every agent reads `board/DIGEST.md` (~30 lines) instead of guessing what teammates changed.
+2. **Sync from one short page** — Every agent reads `board/DIGEST.md` (~30 lines) or pulls `hub.py handoff --module <me>` instead of guessing what teammates changed.
 3. **Request, don't intrude** — Need a fix in someone else's code? Run `hub.py cr new` instead of letting your AI edit their files.
 
 ---
@@ -140,13 +141,14 @@ To install **only** the skill into an existing repo, pass `--install-skill` (or 
 |---|---|
 | Health check | `hub.py doctor` |
 | Standup brief (JSON available) | `hub.py status --module <me> [--json]` |
+| Pull-based handoff brief | `hub.py handoff --module <me> [--lang en\|zh] [--json]` |
 | Open a collision-free CR | `hub.py cr new --from <me> --to <owner> --priority P1 --title "..."` |
 | List open CRs | `hub.py cr list --to <me> --open [--json]` |
 | Transition CR status | `hub.py cr transition --id <CR-ID> --status RESOLVED --commit <sha>` |
 | Bump contract & notify consumers | `hub.py contract bump --id <contract> --version 1.4.0` |
 | Record an architecture decision | `hub.py adr new --title "..." --modules "frontend,backend"` |
-| Sync board card from Git | `hub.py board sync --module <me> --status ACTIVE [--add-shim CR=path]` |
-| Check before commit / push | `hub.py check --working-tree` (or `--staged` / `--git-base auto`) |
+| Sync board card from Git | `hub.py board sync --module <me> --status ACTIVE [--add-shim CR=path] [--remove-blocker ID]` |
+| Check before commit / push | `hub.py check --working-tree` (or `--staged` / `--git-base auto`; emits `[UNCOMMITTED_CHANGES_NOT_CHECKED]` if 0 committed entries with dirty tree) |
 | Run contract/module checks | `hub.py verify [--module <me>] [--dry-run] [--json]` |
 | Check pinned upstream repos | `hub.py upstream check [--strict] [--json]` |
 | Generate PR readiness brief | `hub.py pr-brief --module <me> --target-branch <base>` |
@@ -162,10 +164,10 @@ To install **only** the skill into an existing repo, pass `--install-skill` (or 
 flowchart TB
     L1["L1 Shared Blackboard: agent_hub/ (AGENTS.md + board/ + rfc/ + decisions/)"]
     L2["L2 Boundaries & Contracts: OWNERSHIP.yaml + contracts/REGISTRY.yaml + temporary_shims"]
-    L3["L3 CLI & IDE Rules: hub.py + Cursor / Claude Code / Copilot / AGENTS.md"]
-    L4["L4 Deterministic Gates & UI: NUL-safe ownership check + DIGEST.md + DASHBOARD.html"]
+    L3["L3 CLI, Skill & IDE Rules: hub.py (status/handoff/cr/board) + Agent Skill + Cursor/Claude/Copilot/AGENTS.md"]
+    L4["L4 Deterministic Gates & UI: NUL-safe ownership & REGISTRY.yaml guard + verify / upstream / pr-brief + DIGEST.md + DASHBOARD.html"]
     L4 -->|"Blocks intrusion / CR deletion / drift"| L1
-    L3 <-->|"status / cr / contract / board sync"| L1
+    L3 <-->|"status / handoff / cr / contract / board sync"| L1
     L3 -->|"Enforces"| L2
     L4 -->|"Validates"| L2
 ```
@@ -182,6 +184,7 @@ flowchart TB
 ## Documentation
 
 - **Quickstart (English):** [docs/QUICKSTART.md](docs/QUICKSTART.md)
+- **Portable Agent Skill:** [SKILL.md](skills/agent-hub/SKILL.md) · [CLI Reference](skills/agent-hub/references/cli-reference.md) · [Collaboration Playbook](skills/agent-hub/references/collaboration-playbook.md)
 - **Full Chinese Docs & Design Specs:**
   - [00｜v0.1 评估与优化设计](docs/00-evaluation-and-v2-optimizations.md)
   - [01｜架构全景与协作协议](docs/01-architecture-and-protocol.md)

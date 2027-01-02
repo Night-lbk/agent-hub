@@ -20,6 +20,7 @@ All notable changes to Agent Hub are documented in this file.
 - **WSL `cmd.exe` escaping & Windows SPDX (`OBS-3`, `OBS-4`)**: escapes `cmd.exe` metacharacters in `open_in_browser()` and adds `SPDX-License-Identifier: LicenseRef-MITNC-1.0` to `agent-hub.cmd`.
 
 ### Changed
+- **Documentation & templates refresh**: synchronized `README.md`, `README.zh-CN.md` (fixed duplicate section numbering and achieved parity with EN), `docs/QUICKSTART.md`, `docs/00`–`05`, `SECURITY.md`, `CONTRIBUTING.md`, `skills/agent-hub/`, `onboarding/`, and `templates/` (`AGENTS.md`, IDE rules, agent prompts) with `hub.py handoff`, `--remove-blocker`, `[UNCOMMITTED_CHANGES_NOT_CHECKED]`, `REGISTRY.yaml` `[CONTRACT_APPROVAL_REQUIRED]`, strict SemVer/YAML, and security hardening.
 - **License**: adopted the **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`) across `LICENSE`, `pyproject.toml`, `README*.md`, `CONTRIBUTING.md`, and all SPDX script/test headers.
 
 ## [1.3.1] - 2026-12-29

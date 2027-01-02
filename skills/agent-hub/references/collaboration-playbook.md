@@ -1,6 +1,6 @@
 # Agent Hub Collaboration Playbook
 
-Concrete end-to-end recipes for the five most common multi-agent workflows.
+Concrete end-to-end recipes for the six most common multi-agent workflows.
 
 ## Recipe 1: Bootstrap a New Repository
 
@@ -35,6 +35,7 @@ Notes:
 3. Edit **only** files inside your module's `write_paths` and run tests:
    ```bash
    python3 -B agent_hub/scripts/hub.py verify --module billing
+   python3 -B agent_hub/scripts/hub.py check --module billing --working-tree
    python3 -B agent_hub/scripts/hub.py check --module billing --git-base auto
    ```
 4. Commit your fix, record the short SHA, and close the CR:
@@ -114,3 +115,20 @@ python3 -B agent_hub/scripts/hub.py board sync \
 python3 -B agent_hub/scripts/hub.py pr-brief \
   --module orders --target-branch main --out pr_brief.md
 ```
+
+## Recipe 6: Pull-Based Handoff Across Sessions or Worktrees
+
+When resuming a downstream module after an upstream CR resolves or a contract bumps:
+
+```bash
+# 1. Pull the compact EN/ZH 3-zone handoff brief (or UP_TO_DATE if clean)
+python3 -B agent_hub/scripts/hub.py handoff --module gateway --lang en
+```
+
+2. Follow the **top Checklist** first (respecting the conflict-arbitration rule: pause and ask the human if a verbal preference conflicts with a Checklist item).
+3. If the middle section flags `[NO_RESOLUTION_NOTE]` or `[TEMPLATE_AC]`, inspect the upstream change directly before adapting:
+   ```bash
+   git show --stat <resolution-commit>
+   ```
+4. Delete any `CLEANUP_DUE` temporary shim, adapt to the updated contract, run tests, check boundaries (`--working-tree` before commit), and run the **bottom safe closeout commands** (using `--remove-blocker <CR-ID>` — repeatable or comma-separated — when other unresolved blockers remain, instead of `--clear-blockers`).
+5. Confirm `hub.py status --module gateway` and `hub.py handoff --module gateway` show clean / `UP_TO_DATE`.

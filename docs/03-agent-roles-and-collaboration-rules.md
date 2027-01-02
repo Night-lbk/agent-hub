@@ -19,39 +19,42 @@
 
 每个开发者的 AI Agent 在每个任务会话中遵循 **3-1-2 纪律**：
 
-### 开工 3 步（低 Token 同步，通常 < 1,500 tokens）
+### 开工 4 步（低 Token 同步，通常 < 1,500 tokens）
 1. 执行 `git pull` 拉取最新代码与 `agent_hub/`。
-2. 只读两类共享文件：
+2. 运行 `python3 -B agent_hub/scripts/hub.py handoff --module <mod>`（或 `hub.py status --module <mod>`）直接获取优先级 Checklist、上游 CR 备注与缺口提示（如 `[NO_RESOLUTION_NOTE]` / `[TEMPLATE_AC]`）；若配置了跨仓依赖，加跑 `hub.py upstream check`。
+3. 浏览两类共享文件：
    - `agent_hub/board/DIGEST.md`（全局一屏态势：契约版本、各模块状态、漂移告警）；
-   - `agent_hub/rfc/` 下 `to_module == <本模块>` 且状态为 `OPEN` / `ACCEPTED` 的 CR。
-3. 检查自己模块是否被标为 **`NEEDS_SYNC`**：若是，先向人类汇报“存在契约版本升级，建议先完成适配”，再开始新功能开发。
+   - `agent_hub/rfc/` 下 `to_module == <本模块>` 且状态为 `OPEN` / `ACCEPTED` 的 CR，以及相关 `ACCEPTED` ADR。
+4. 检查自己模块是否被标为 **`NEEDS_SYNC`** 或 **`CLEANUP_DUE`**：若是，先向人类确认是否优先适配/清理临时 shim，再开始新功能开发。
 
 ### 编码 1 条红线
-- **严格守界**：编辑任何文件前心算是否位于本模块 `write_paths`。一旦发现需要修改他人模块代码或公共契约，**立即停手**，在 `agent_hub/rfc/` 新建 `CR-XXXX.md` 并继续用最小接口适配推进本模块工作。
+- **严格守界**：编辑任何文件前确认是否位于本模块 `write_paths`。一旦发现需要修改他人模块代码或公共契约，**立即停手**，运行 `hub.py cr new` 发起 CR；若被上游阻塞，只在**本模块目录**写最小适配层并用 `hub.py board sync --add-shim <CR-ID>=<path>` 登记；若是堆叠分支，用 `--stacked-on` 与 `--add-strip-commit` 登记待剥离提交。
 
-### 收工 2 步（完成状态广播）
-1. 本地跑通 `check_ownership.py --hub agent_hub --module <mod> --git-base <base>` 与 `check_hub_integrity.py --hub agent_hub`。
-2. 更新 `agent_hub/board/<mod>.yaml`（分支名、最新 `head_sha`、已适配契约版本、阻塞项、已处理的 CR 状态与 `resolution_commit`），随本模块 PR 一并提交。
+### 收工 3 步（完成校验与状态广播）
+1. 提交前先跑 `python3 -B agent_hub/scripts/hub.py check --module <mod> --working-tree`（防止脏工作区误用 `--git-base` 出现假绿），提交后再跑 `--git-base auto` 与 `hub.py verify --module <mod>`。
+2. 运行 `hub.py board sync --module <mod> --status <STATUS> [--remove-blocker <CR-ID>] [--remove-shim <CR-ID>] [--verify-profiles unit,integration --verify-status PASS]`（`--remove-blocker` 支持重复传参或逗号分隔）；如解决了某张 CR，用 `hub.py cr transition --id <CR-ID> --status RESOLVED --commit <SHA> --note "<测试结果>"` 闭环。
+3. 提 PR 前运行 `hub.py pr-brief --module <mod> --target-branch <target>` 核对目标基线分支与就绪状态。
 
 ---
 
 ## 3. Contract Architect Agent 协作规则
 
 1. **契约优先于实现**：任何新增跨模块能力，先合入小体积的契约 PR（含完整注释 + 默认值 + Schema / 契约合规校验），再由各模块 Agent 并行实现。
-2. **禁止“未登记先改”**：修改 `contract_paths` 下任意文件时，必须同步更新 `contracts/REGISTRY.yaml` 中的 `current_version` 与 `updated_at`。
-3. **破坏性变更保护**：若为 `MAJOR` 升级，必须在 PR 描述中列出 `REGISTRY.yaml` 中所有 `consumers`，并附带对应的适配 CR 编号或迁移指南。
+2. **禁止“未登记先改”**：修改 `contract_paths` 下任意文件时，必须通过 `hub.py contract bump --id <contract> --version <X.Y.Z>` 同步递增严格 SemVer（否则触发 `[CONTRACT_BUMP_MISSING]`），并同步更新输出的 `[SYNC_DOCS]` / `linked_docs`；`contracts/REGISTRY.yaml` 改动会触发 `[CONTRACT_APPROVAL_REQUIRED]`，不再被误判为越界。
+3. **破坏性变更保护**：若为 `MAJOR` 升级，必须在 PR 描述中列出 `REGISTRY.yaml` 中所有 `consumers`，并附带对应的适配 CR 编号或迁移指南；推翻旧架构决策时使用 `hub.py adr new --status ACCEPTED --supersedes <OLD-ID>` 自动将旧 ADR 置为 `SUPERSEDED`。
 4. **杜绝双套定义**：发现某模块私自拷贝结构体或保留过期 `Fake` 定义时，直接向该模块发 `P1` CR 要求收敛至单一契约源。
 
 ---
 
 ## 4. Integrator / Gatekeeper Agent 审查清单
 
-在每次 PR 提交或定时巡检时，Integrator 依次执行 5 项确定性检查（不靠主观猜测）：
-1. **越界检查**：运行 `check_ownership.py`，任何非授权目录改动直接阻断并列出对应 Owner。
-2. **契约同步检查**：若 PR 改动了 `contract_paths`，确认 `REGISTRY.yaml` 版本号已递增且说明了受影响消费者。
-3. **Hub 完整性检查**：运行 `check_hub_integrity.py`，确保无损坏 Schema、无非法 CR 状态、无遗漏的 `board/*.yaml`。
+在每次 PR 提交或定时巡检时，Integrator 依次执行 6 项确定性检查（不靠主观猜测）：
+1. **越界与范围检查**：运行 `hub.py check --module <mod> --git-base auto`（未提交阶段加跑 `--working-tree`），拦截非授权目录改动、删 CR 与 `[SCOPE_SPLIT_SUGGESTED]`。
+2. **契约同步与跨仓基线检查**：确认 `contract_paths` 改动无 `[CONTRACT_BUMP_MISSING]`，且配置了 `upstream_repos` 时运行 `hub.py upstream check`。
+3. **Hub 完整性检查**：核查 `NEEDS_SYNC`、`CLEANUP_DUE`、`STRIP_REQUIRED`、`VERIFICATION_STALE`、`ADR_SUPERSEDE_DRIFT` 与重复 CR/ADR ID。
 4. **高优 CR 提醒**：列出与本次 PR 涉及模块相关的未关闭 `P0`/`P1` CR，防止“带病合入”。
-5. **刷新 `DIGEST.md`**：在主干分支合入后自动重跑 `generate_digest.py`，把最新态势写回公共黑板。
+5. **PR 就绪简报**：运行 `hub.py pr-brief --module <mod> --target-branch <target>` 核验目标基线分支与验证证据。
+6. **刷新视图**：在主干分支合入后重跑 `hub.py digest` 与按需 `hub.py dashboard`，把最新态势写回公共黑板。
 
 ---
 

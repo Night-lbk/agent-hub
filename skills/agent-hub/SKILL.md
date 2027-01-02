@@ -1,6 +1,6 @@
 ---
 name: agent-hub
-description: "Coordinates parallel multi-developer, multi-agent work inside Git repositories using Agent Hub (agent_hub/ or .agent_hub/). Use this skill whenever working in a repository that contains agent_hub/OWNERSHIP.yaml, checking module write boundaries, filing or resolving cross-module Change Requests (CRs), bumping shared contract versions, recording Architecture Decision Records (ADRs), tracking temporary shims or stacked PR commits, verifying sibling upstream repository pins, or generating a PR readiness brief."
+description: "Coordinates parallel multi-developer, multi-agent work inside Git repositories using Agent Hub (agent_hub/ or .agent_hub/). Use this skill whenever working in a repository that contains agent_hub/OWNERSHIP.yaml, checking module write boundaries, pulling actionable cross-session handoff briefs (hub.py handoff), filing or resolving cross-module Change Requests (CRs), bumping shared contract versions, recording Architecture Decision Records (ADRs), tracking temporary shims or stacked PR commits, verifying sibling upstream repository pins, or generating a PR readiness brief."
 ---
 
 # Agent Hub Multi-Agent Collaboration Skill
@@ -69,8 +69,14 @@ Run these commands and read the minimum required context before writing code:
 
 ```bash
 python3 -B agent_hub/scripts/hub.py status --module <me>
+python3 -B agent_hub/scripts/hub.py handoff --module <me>
 python3 -B agent_hub/scripts/hub.py upstream check   # if upstream_repos configured
 ```
+
+When switching worktrees or sessions, `hub.py handoff --module <me>` (supports `--lang en|zh` and `--json`) returns either a single-line `UP_TO_DATE` or a compact 3-zone actionable brief:
+- **Top**: scope & conflict-arbitration rule + prioritized `- [ ]` Checklist (do not skip cleanup items or final checks).
+- **Middle**: upstream CR / ADR notes with `[NO_RESOLUTION_NOTE]` and `[TEMPLATE_AC]` gap alerts (inspect `git show --stat <sha>` when flagged).
+- **Bottom**: safe closeout commands with exact arguments (using `--remove-blocker` instead of `--clear-blockers` when unresolved blockers remain).
 
 Then read:
 1. `agent_hub/board/DIGEST.md` (compact global summary — contracts, drifts, open CRs, shims, ADRs).
@@ -98,7 +104,7 @@ or schedule that before starting new feature work.
     --module <me> --status ACTIVE \
     --add-shim <CR-ID>=<local/shim/path>
   ```
-  Once the linked CR becomes `RESOLVED`, `status` and `check` emit `[CLEANUP_DUE]`. Remove the shim and run `--remove-shim <CR-ID>`.
+  Once the linked CR becomes `RESOLVED`, `status` and `check` emit `[CLEANUP_DUE]`. Remove the shim and run `--remove-shim <CR-ID>`. To clear only specific resolved blockers while keeping others active, pass `--remove-blocker <CR-ID>` (repeatable or comma-separated).
 - **Resolving an incoming CR assigned to `<me>`**:
   ```bash
   python3 -B agent_hub/scripts/hub.py cr transition --id <CR-ID> --status IMPLEMENTING --note "<plan>"
@@ -110,7 +116,7 @@ or schedule that before starting new feature work.
 
 ### Phase 3: Contracts, ADRs & Stacked Branches
 
-- **Bump a shared contract** (strictly increasing SemVer, broadcasts `NEEDS_SYNC` and `[SYNC_DOCS]`):
+- **Bump a shared contract** (strictly increasing ASCII SemVer, broadcasts `NEEDS_SYNC` and `[SYNC_DOCS]`; `agent_hub/contracts/REGISTRY.yaml` emits `[CONTRACT_APPROVAL_REQUIRED]` rather than an ownership violation):
   ```bash
   python3 -B agent_hub/scripts/hub.py contract bump --id <contract-id> --version <X.Y.Z>
   ```
@@ -135,11 +141,13 @@ or schedule that before starting new feature work.
 
 1. Validate ownership boundaries, scope separation, contract bumps, and hub integrity:
    ```bash
+   # Run --working-tree before committing to avoid [UNCOMMITTED_CHANGES_NOT_CHECKED] false greens:
    python3 -B agent_hub/scripts/hub.py check --module <me> --working-tree
    python3 -B agent_hub/scripts/hub.py check --module <me> --git-base auto
    ```
    Resolve any `[VIOLATION]`, `[SCOPE_SPLIT_SUGGESTED]`, `[CONTRACT_BUMP_MISSING]`,
    `STRIP_REQUIRED`, `ADR_SUPERSEDE_DRIFT`, or `VERIFICATION_STALE` warning before opening a PR.
+   *(When bumping a contract, `[CONTRACT_APPROVAL_REQUIRED]` on `agent_hub/contracts/REGISTRY.yaml` is expected unless `--strict-contracts` is enforced.)*
 2. Execute configured contract and module checks:
    ```bash
    python3 -B agent_hub/scripts/hub.py verify --module <me>

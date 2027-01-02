@@ -15,10 +15,10 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | `cr list` | `--to`, `--from`, `--open`, `--json` | Filter and list CR records |
 | `cr transition` | `--id`, `--status`, `--commit`, `--note` | Transition CR state following the state machine (`RESOLVED` requires `--commit`) |
 | `contract bump` | `--id`, `--version X.Y.Z`, `--allow-same` | Increment contract SemVer (blocks downgrades), broadcast `NEEDS_SYNC`, and print `[SYNC_DOCS]` |
-| `adr new` | `--title`, `--modules`, `--owners`, `--status`, `--supersedes`, `--id` | Create numbered `ADR-XXXX-*.md`; with `--status ACCEPTED --supersedes <OLD>` auto-marks `<OLD>` as `SUPERSEDED` |
-| `board sync` | `--module`, `--repo .`, `--status`, `--summary`, `--contract ID=VER`, `--add-blocker`, `--remove-blocker`, `--clear-blockers`, `--add-shim CR=PATH`, `--remove-shim CR`, `--stacked-on`, `--add-strip-commit SHA=REASON`, `--clear-strip-commits`, `--verify-profiles`, `--verify-status PASS\|FAIL` | Update `board/<module>.yaml` with Git branch/HEAD SHA and regenerate `DIGEST.md` |
+| `adr new` | `--title`, `--modules`, `--owners`, `--status`, `--supersedes`, `--id` | Create numbered `ADR-XXXX-*.md` (rejects duplicate `--id` with `exit 1`); with `--status ACCEPTED --supersedes <OLD>` auto-marks `<OLD>` as `SUPERSEDED` |
+| `board sync` | `--module`, `--repo .`, `--status`, `--summary`, `--contract ID=VER`, `--add-blocker`, `--remove-blocker`, `--clear-blockers`, `--add-shim CR=PATH`, `--remove-shim CR`, `--stacked-on`, `--add-strip-commit SHA=REASON`, `--clear-strip-commits`, `--verify-profiles`, `--verify-status PASS\|FAIL` | Update `board/<module>.yaml` with Git branch/HEAD SHA and regenerate `DIGEST.md` (`--remove-blocker` accepts repeated flags or comma-separated IDs) |
 | `check` | `--module`, `--repo .`, `--files`, `--working-tree`, `--staged`, `--git-base <ref\|auto>`, `--strict`, `--strict-contracts`, `--strict-governance`, `--json` | Run ownership boundary check and hub integrity validation |
-| `verify` | `--repo .`, `--contract`, `--module`, `--dry-run`, `--timeout`, `--json` | Execute configured contract `verify_cmd` and module `verify_cmds` |
+| `verify` | `--repo .`, `--contract`, `--module`, `--dry-run`, `--timeout`, `--json` | Execute configured contract `verify_cmd` and module `verify_cmds` (unknown `--module` / `--contract` exits `2`) |
 | `upstream check` | `--repo .`, `--strict`, `--json` | Compare sibling repo HEADs against `upstream_repos.*.pinned_sha` in `REGISTRY.yaml` |
 | `pr-brief` | `--module`, `--repo .`, `--git-base`, `--target-branch`, `--out` | Generate Markdown PR description auditing target base branch, ownership, contracts, shims, `strip_before_merge`, and verification evidence |
 | `digest` | `--out`, `--lang en\|zh`, `--with-timestamp` | Regenerate deterministic `board/DIGEST.md` (zero trailing whitespace, sequential numbering) |
@@ -38,7 +38,7 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | Code | Source | Meaning & Required Action |
 |---|---|---|
 | `[VIOLATION]` | `check_ownership.py` | Edited file outside `write_paths` or deleted a `CR-*.md` file. Revert and file a CR instead. |
-| `[CONTRACT_APPROVAL_REQUIRED]` | `check_ownership.py` | Touched a file under `contract_paths`. Requires Contract Architect + Consumer sign-off. |
+| `[CONTRACT_APPROVAL_REQUIRED]` | `check_ownership.py` | Touched a file under `contract_paths` or `agent_hub/contracts/REGISTRY.yaml`. Requires Contract Architect + Consumer sign-off (blocked only under `--strict-contracts`). |
 | `[CONTRACT_BUMP_MISSING]` | `check_ownership.py` | Changed `contract_paths` without updating `contracts/REGISTRY.yaml`. Run `hub.py contract bump`. |
 | `[SCOPE_SPLIT_SUGGESTED]` | `check_ownership.py` | Diff mixes your module with another module's files. Split unrelated fixes into a separate branch/PR. |
 | `[GOVERNANCE_APPROVAL_REQUIRED]` | `check_ownership.py` | Modified `OWNERSHIP.yaml`, `AGENTS.md`, or `scripts/**`. Requires human architect approval. |

@@ -11,7 +11,9 @@
 | **适用场景** | 主要模块都在同一个 Git 仓内（如 `monorepo` 的 `gateway`/`orders`/`inventory`/`billing`） | 需要同时协调多个独立仓库（如 `repo-a` + `repo-b` + `repo-c`） |
 | **优势** | 与代码**同分支、同 PR、零跨仓同步延迟**；Agent 开工只需一次 `git pull` | 跨仓单一事实源；独立权限控制，避免业务仓提交噪声 |
 | **成本** | 极低（10 分钟落地） | 中（需配置跨仓 SHA 引用与 Webhook 同步） |
-| **建议** | 团队先用模式 A 跑通；多仓耦合增强后将 `contracts/REGISTRY.yaml` 上移至联邦仓，各仓保留各自 `OWNERSHIP.yaml` | — |
+| **建议** | 团队先用模式 A 跑通；轻度跨仓依赖可先用 `REGISTRY.yaml` 的 `upstream_repos` + `hub.py upstream check` 校验 `pinned_sha`，重度耦合后再上移至联邦仓 | — |
+
+> **自动生成 CI 与 Hook：** 执行 `hub.py init --install-ci github|gitlab|both --install-hook` 可一键生成下列配置与可执行 `pre-push` 钩子。所有命令均推荐使用 `python3 -B` 避免 `__pycache__` 噪声，并支持 `--json` 供 CI 步骤解析。
 
 ---
 
@@ -25,8 +27,8 @@ agent_hub_integrity:
   stage: agent_hub_gate
   image: python:3.11-slim
   script:
-    - python3 agent_hub/scripts/check_hub_integrity.py --hub agent_hub
-    # 如需在发布分支把契约漂移升级为阻断，追加 --strict
+    - python3 -B agent_hub/scripts/check_hub_integrity.py --hub agent_hub
+    # 如需在发布分支把契约漂移 / CLEANUP_DUE / STRIP_REQUIRED 升级为阻断，追加 --strict
 
 agent_hub_ownership:
   stage: agent_hub_gate
@@ -42,10 +44,11 @@ agent_hub_ownership:
         echo "Hint: set MODULE_NAME or use branch pattern feat/<module>-* to enforce ownership."
         exit 0
       fi
-      python3 agent_hub/scripts/check_ownership.py \
+      python3 -B agent_hub/scripts/hub.py check \
         --hub agent_hub \
         --module "$MODULE" \
         --git-base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      # 可选严格门禁开关：--strict / --strict-contracts / --strict-governance / --json
 ```
 
 ---
@@ -69,18 +72,19 @@ jobs:
         with:
           fetch-depth: 0
       - name: Check hub integrity
-        run: python3 agent_hub/scripts/check_hub_integrity.py --hub agent_hub
+        run: python3 -B agent_hub/scripts/check_hub_integrity.py --hub agent_hub
       - name: Check module ownership (PR only)
         if: github.event_name == 'pull_request' && env.MODULE_NAME != ''
         env:
           MODULE_NAME: ${{ vars.MODULE_NAME }}
         run: |
-          python3 agent_hub/scripts/check_ownership.py \
+          python3 -B agent_hub/scripts/hub.py check \
             --hub agent_hub \
             --module "$MODULE_NAME" \
             --git-base "origin/${{ github.base_ref }}"
+          # 如需拦截未双签契约或治理文件改动，可追加 --strict-contracts / --strict-governance
       - name: Regenerate DIGEST.md preview
-        run: python3 agent_hub/scripts/generate_digest.py --hub agent_hub --out /tmp/DIGEST.md
+        run: python3 -B agent_hub/scripts/generate_digest.py --hub agent_hub --out /tmp/DIGEST.md
 ```
 
 ---
@@ -100,15 +104,18 @@ fi
 
 BASE="${AGENT_HUB_BASE:-origin/main}"
 if git rev-parse --verify "$BASE" >/dev/null 2>&1; then
-  python3 agent_hub/scripts/check_ownership.py \
+  python3 -B agent_hub/scripts/check_ownership.py \
     --hub agent_hub \
     --module "$MODULE" \
     --git-base "$BASE"
 fi
-python3 agent_hub/scripts/check_hub_integrity.py --hub agent_hub
+python3 -B agent_hub/scripts/check_hub_integrity.py --hub agent_hub
 ```
 
-> **提示：** 当开发者临时帮他人修复应急 bug 并确实需要跨模块修改时，可通过 `git push --no-verify` 显式绕过本地 hook，但 CI 上仍会要求目标模块 Owner 审批。
+> **提示：**
+> - 本地尚未 `git commit` 时，请使用 `hub.py check --working-tree`（若此时误用 `--git-base auto` 且无已提交变更，工具会输出 `[UNCOMMITTED_CHANGES_NOT_CHECKED]` 提醒补跑 `--working-tree`）。
+> - `hub.py contract bump` 修改 `agent_hub/contracts/REGISTRY.yaml` 时会被归类为 `[CONTRACT_APPROVAL_REQUIRED]`（仅 `--strict-contracts` 阻断），不会阻塞正常推送。
+> - 当开发者临时帮他人修复应急 bug 并确实需要跨模块修改时，可通过 `git push --no-verify` 显式绕过本地 hook，但 CI 上仍会要求目标模块 Owner 审批。
 
 ---
 
