@@ -20,7 +20,10 @@ from _hub_parser import HubParseError, load_yaml_file, matches_any  # noqa: E402
 
 
 def _normalize(path_str: str) -> str:
-    return path_str.strip().replace("\\", "/").lstrip("./")
+    s = path_str.replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
 
 
 _IGNORED_NOISE_PATTERNS = ["__pycache__/**", "**/__pycache__/**", "*.pyc", "*.pyo"]
@@ -157,6 +160,20 @@ def _find_contract_consumers(path_str: str, registry_path: Path) -> List[str]:
     return sorted(affected)
 
 
+def _all_contract_consumers(registry_path: Path) -> List[str]:
+    if not registry_path.is_file():
+        return []
+    reg = load_yaml_file(registry_path)
+    affected: Set[str] = set()
+    contracts = reg.get("contracts", {})
+    if isinstance(contracts, dict):
+        for cfg in contracts.values():
+            if isinstance(cfg, dict):
+                for c in cfg.get("consumers", []):
+                    affected.add(str(c))
+    return sorted(affected)
+
+
 def run_ownership_check(
     hub_dir: Path,
     module_name: str | None = None,
@@ -247,8 +264,12 @@ def run_ownership_check(
             continue
         if matches_any(fpath, [rfc_glob]) or matches_any(fpath, shared_paths):
             continue
-        if matches_any(fpath, contract_paths):
-            consumers = _find_contract_consumers(fpath, registry_path)
+        if fpath == registry_rel or matches_any(fpath, contract_paths):
+            consumers = (
+                _all_contract_consumers(registry_path)
+                if fpath == registry_rel
+                else _find_contract_consumers(fpath, registry_path)
+            )
             contract_hits.append({"file": fpath, "consumers": consumers})
             continue
         owners = _find_owning_modules(fpath, modules)

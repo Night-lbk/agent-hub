@@ -6,8 +6,18 @@ All notable changes to Agent Hub are documented in this file.
 
 ### Added
 - **Zero-noise uncommitted-change hint in `check_ownership.py`**: when `--git-base` evaluates 0 committed entries while the working tree has uncommitted files, emits `[UNCOMMITTED_CHANGES_NOT_CHECKED]` pointing to `--working-tree` (silent when clean).
-- **Surgical blocker removal (`board sync --remove-blocker <ID>`)**: symmetric with `--remove-shim`; `hub.py handoff` emits `--remove-blocker` for resolved blockers when other unresolved blockers remain.
+- **Surgical blocker removal (`board sync --remove-blocker <ID>`)**: symmetric with `--remove-shim` (supports repeated flags or comma-separated IDs); `hub.py handoff` emits `--remove-blocker` for resolved blockers when other unresolved blockers remain.
 - **Pull-based `hub.py handoff` CLI** (`--module` / `--to`, `--repo .`, `--lang en|zh`, `--json`): generates a compact bilingual 3-zone actionable handoff brief (top scope/conflict-arbitration banner + prioritized `- [ ]` Checklist, middle EN/ZH CR & ADR upstream notes with `[NO_RESOLUTION_NOTE]` / `[TEMPLATE_AC]` gap alerts, bottom safe closeout commands omitting `--clear-blockers` when unresolved blockers remain), or a single-line `UP_TO_DATE` when clean.
+
+### Fixed
+- **Contract registry ownership deadlock (`P1-1`)**: `check_ownership.py` now classifies `{hub_root}/contracts/REGISTRY.yaml` as a contract file (`[CONTRACT_APPROVAL_REQUIRED]`) instead of rejecting `hub.py contract bump` updates as `unassigned/protected`.
+- **Duplicate ADR ID guard (`P2-1`)**: `hub.py adr new --id` now rejects duplicate IDs (`exit 1`) and `load_hub_snapshot()` reports duplicate ADR IDs as integrity errors.
+- **Strict ASCII SemVer (`P2-2`)**: `parse_semver()` rejects leading zeros, Arabic-Indic digits, and superscript digits without raising `ValueError`.
+- **Dotfile & filename space preservation (`P2-3`)**: `_normalize()` and `glob_match()` now strip only `./` prefixes (not leading `.` in `.github`/`.env`) and preserve trailing spaces in NUL-safe git paths.
+- **YAML roundtrip & strict syntax validation (`P2-4`, `P3-3`)**: lossless escaping/unescaping for newlines, tabs, quotes, and backslashes in keys/scalars; rejects unclosed quotes, unclosed inline lists, and trailing garbage with `HubParseError`.
+- **`verify` unknown target check (`P3-1`)**: `hub.py verify --module` / `--contract` now exits `2` on unknown names instead of silently succeeding.
+- **Cross-platform path traversal hardening (`P3-2`)**: `safe_resolve_under()` and `hub_root` validation now reject absolute paths, drive letters, and backslash `\` `..` segments on POSIX as well as Windows.
+- **WSL `cmd.exe` escaping & Windows SPDX (`OBS-3`, `OBS-4`)**: escapes `cmd.exe` metacharacters in `open_in_browser()` and adds `SPDX-License-Identifier: LicenseRef-MITNC-1.0` to `agent-hub.cmd`.
 
 ### Changed
 - **License**: adopted the **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`) across `LICENSE`, `pyproject.toml`, `README*.md`, `CONTRIBUTING.md`, and all SPDX script/test headers.

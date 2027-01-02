@@ -880,6 +880,9 @@ def cmd_adr_new(args: argparse.Namespace) -> int:
     adr_dir = hub_dir / "decisions"
     adr_dir.mkdir(parents=True, exist_ok=True)
     adr_id = args.id or _next_adr_id(adr_dir)
+    if _find_adr_file(adr_dir, adr_id) is not None:
+        print(f"[ERROR] ADR id '{adr_id}' already exists.", file=sys.stderr)
+        return 1
     today = date.today().isoformat()
     owners = [x.strip() for x in (args.owners or "@architect").split(",") if x.strip()]
     mods = [x.strip() for x in (args.modules or "").split(",") if x.strip()]
@@ -958,7 +961,7 @@ def cmd_board_sync(args: argparse.Namespace) -> int:
     if args.clear_blockers:
         board["blockers"] = []
     if args.remove_blocker:
-        to_remove = {b.strip() for b in args.remove_blocker if b.strip()}
+        to_remove = {p.strip() for item in args.remove_blocker for p in item.split(",") if p.strip()}
         board["blockers"] = [b for b in list(board.get("blockers", [])) if str(b).strip() not in to_remove]
     if args.add_blocker:
         blockers = list(board.get("blockers", []))
@@ -1023,6 +1026,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
     snap = load_hub_snapshot(hub_dir)
     if snap.errors and not snap.modules and not snap.contracts:
         print("[ERROR] Cannot load hub snapshot.", file=sys.stderr)
+        return 2
+    if args.module and args.module not in snap.modules:
+        known = ", ".join(sorted(snap.modules.keys()))
+        print(f"[ERROR] Unknown module '{args.module}'. Known modules: {known}", file=sys.stderr)
+        return 2
+    if args.contract and args.contract not in snap.contracts:
+        known = ", ".join(sorted(snap.contracts.keys()))
+        print(f"[ERROR] Unknown contract '{args.contract}'. Known contracts: {known}", file=sys.stderr)
         return 2
 
     tasks: List[Tuple[str, str]] = []

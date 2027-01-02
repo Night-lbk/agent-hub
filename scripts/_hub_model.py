@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -60,7 +61,10 @@ def open_in_browser(path: Path) -> Tuple[bool, str]:
         if win_path:
             if shutil.which("cmd.exe"):
                 try:
-                    proc = subprocess.run(["cmd.exe", "/c", "start", "", win_path], capture_output=True, text=True)
+                    safe_win = win_path
+                    for ch in ("^", "&", "|", "<", ">", "%"):
+                        safe_win = safe_win.replace(ch, f"^{ch}")
+                    proc = subprocess.run(["cmd.exe", "/c", "start", "", safe_win], capture_output=True, text=True)
                     if proc.returncode == 0:
                         return True, f"Opened in Windows browser: {win_path}"
                 except OSError:
@@ -145,7 +149,10 @@ def style(text: str, color: str) -> str:
 def safe_resolve_under(base: Path, rel: str) -> Path:
     """Resolve a relative path and reject path traversal outside base."""
     resolved_base = base.resolve()
-    candidate = (resolved_base / rel).resolve()
+    norm = rel.replace("\\", "/")
+    if norm.startswith("/") or re.match(r"^[A-Za-z]:", norm) or ".." in norm.split("/"):
+        raise ValueError(f"Path traversal detected: '{rel}' escapes '{resolved_base}'")
+    candidate = (resolved_base / norm).resolve()
     try:
         candidate.relative_to(resolved_base)
     except ValueError as exc:
@@ -355,8 +362,16 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                 snap.errors.append(f"OWNERSHIP.yaml missing required field '{key}'")
         snap.project = str(ownership.get("project", resolved.name))
         snap.hub_root = str(ownership.get("hub_root", "agent_hub"))
-        if ".." in Path(snap.hub_root).parts:
-            snap.errors.append(f"OWNERSHIP.yaml 'hub_root' must not contain '..': '{snap.hub_root}'")
+        hr_norm = snap.hub_root.replace("\\", "/")
+        if (
+            hr_norm.startswith("/")
+            or Path(snap.hub_root).is_absolute()
+            or re.match(r"^[A-Za-z]:", hr_norm)
+            or ".." in hr_norm.split("/")
+        ):
+            snap.errors.append(
+                f"OWNERSHIP.yaml 'hub_root' must be a safe relative path without '..': '{snap.hub_root}'"
+            )
         lang = str(ownership.get("language", "en")).lower()
         snap.language = lang if lang in {"en", "zh"} else "en"
         snap.default_base_branch = str(ownership.get("default_base_branch", "")).strip()
@@ -640,6 +655,7 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
     # 5. decisions/ADR-*.md
     adr_dir = resolved / "decisions"
     adr_by_id: Dict[str, AdrRecord] = {}
+    seen_adr_ids: Dict[str, str] = {}
     if adr_dir.is_dir():
         for adr_path in sorted(adr_dir.glob("ADR-*.md")):
             try:
@@ -661,6 +677,12 @@ def load_hub_snapshot(hub_dir: Path) -> HubSnapshot:
                 owners=[str(x) for x in fm.get("owners", [])] if isinstance(fm.get("owners"), list) else [],
                 supersedes=str(fm.get("supersedes", "")).strip(),
             )
+            if rec.id in seen_adr_ids:
+                snap.errors.append(
+                    f"Duplicate ADR id '{rec.id}' in '{seen_adr_ids[rec.id]}' and '{adr_path.name}'"
+                )
+            else:
+                seen_adr_ids[rec.id] = adr_path.name
             snap.adrs.append(rec)
             adr_by_id[rec.id] = rec
 

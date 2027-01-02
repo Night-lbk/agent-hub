@@ -79,9 +79,58 @@ def _split_inline_items(text: str) -> List[str]:
         else:
             buf.append(ch)
     tail = "".join(buf).strip()
+    if in_single or in_double or escaped:
+        raise HubParseError(f"Unclosed quote in inline list: {text!r}")
     if tail:
         items.append(tail)
     return items
+
+
+_DOUBLE_ESCAPE_MAP = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
+_INT_RE = re.compile(r"^-?[0-9]+$")
+_SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+
+
+def _unescape_double_quoted(raw: str) -> str:
+    out: List[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            if nxt in _DOUBLE_ESCAPE_MAP:
+                out.append(_DOUBLE_ESCAPE_MAP[nxt])
+                i += 2
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _parse_quoted_prefix(text: str) -> Tuple[str, int]:
+    quote = text[0]
+    i = 1
+    n = len(text)
+    if quote == '"':
+        buf: List[str] = []
+        while i < n:
+            ch = text[i]
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                return _unescape_double_quoted("".join(buf)), i + 1
+            buf.append(ch)
+            i += 1
+        raise HubParseError(f"Unclosed double-quoted string: {text!r}")
+    while i < n:
+        if text[i] == "'":
+            return text[1:i], i + 1
+        i += 1
+    raise HubParseError(f"Unclosed single-quoted string: {text!r}")
 
 
 def _parse_scalar(raw: str) -> Any:
@@ -92,16 +141,18 @@ def _parse_scalar(raw: str) -> Any:
         return []
     if val == "{}":
         return {}
-    if val.startswith("[") and val.endswith("]"):
+    if val.startswith("["):
+        if not val.endswith("]"):
+            raise HubParseError(f"Unclosed inline list: {val!r}")
         inner = val[1:-1].strip()
         if not inner:
             return []
         return [_parse_scalar(x) for x in _split_inline_items(inner)]
-    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-        inner = val[1:-1]
-        if val[0] == '"':
-            inner = inner.replace('\\"', '"').replace("\\\\", "\\")
-        return inner
+    if val[0] in ('"', "'"):
+        decoded, end_idx = _parse_quoted_prefix(val)
+        if val[end_idx:].strip():
+            raise HubParseError(f"Unexpected trailing characters after quoted scalar: {val!r}")
+        return decoded
     lower = val.lower()
     if lower == "true":
         return True
@@ -109,7 +160,7 @@ def _parse_scalar(raw: str) -> Any:
         return False
     if lower in ("null", "none", "~"):
         return None
-    if val.isdigit() or (val.startswith("-") and val[1:].isdigit()):
+    if _INT_RE.fullmatch(val):
         return int(val)
     return val
 
@@ -117,14 +168,27 @@ def _parse_scalar(raw: str) -> Any:
 def _split_key_val(content: str) -> Tuple[str, str]:
     in_single = False
     in_double = False
+    escaped = False
     for idx, ch in enumerate(content):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_double:
+            escaped = True
+            continue
         if ch == "'" and not in_double:
             in_single = not in_single
         elif ch == '"' and not in_single:
             in_double = not in_double
         elif ch == ":" and not in_single and not in_double:
             if idx + 1 == len(content) or content[idx + 1].isspace():
-                return content[:idx].strip().strip('"').strip("'"), content[idx + 1 :].strip()
+                raw_key = content[:idx].strip()
+                if raw_key and raw_key[0] in ('"', "'"):
+                    key_val, end_idx = _parse_quoted_prefix(raw_key)
+                    if raw_key[end_idx:].strip():
+                        raise HubParseError(f"Invalid quoted key in mapping line: {content!r}")
+                    return key_val, content[idx + 1 :].strip()
+                return raw_key, content[idx + 1 :].strip()
     raise HubParseError(f"Invalid mapping line: {content!r}")
 
 
@@ -203,7 +267,13 @@ def _format_scalar(val: Any) -> str:
     if isinstance(val, int):
         return str(val)
     text = str(val)
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
     return f'"{escaped}"'
 
 
@@ -213,7 +283,7 @@ def dump_yaml(data: Dict[str, Any], indent: int = 0) -> str:
     pad = " " * indent
     for key, val in data.items():
         key_str = str(key)
-        if any(ch in key_str for ch in (":", " ", "#", '"')):
+        if key_str == "" or any(ch in key_str for ch in (":", " ", "#", '"', "'", "\\", "\n", "\r", "\t")):
             key_str = _format_scalar(key_str)
         if isinstance(val, dict):
             if not val:
@@ -275,10 +345,17 @@ def write_frontmatter(path: Path, fm: Dict[str, Any], body: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def _strip_dot_slash(path_str: str) -> str:
+    s = path_str.replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
+
+
 def glob_match(path_str: str, pattern: str) -> bool:
     """Match POSIX-style relative path against glob pattern supporting * and **."""
-    norm_path = path_str.replace("\\", "/").lstrip("./")
-    norm_pat = pattern.replace("\\", "/").lstrip("./")
+    norm_path = _strip_dot_slash(path_str)
+    norm_pat = _strip_dot_slash(pattern)
     regex_parts: List[str] = ["^"]
     i = 0
     n = len(norm_pat)
@@ -307,7 +384,7 @@ def matches_any(path_str: str, patterns: List[str]) -> bool:
 
 
 def parse_semver(version: str) -> Tuple[int, int, int] | None:
-    parts = version.strip().split(".")
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+    m = _SEMVER_RE.fullmatch(version.strip())
+    if not m:
         return None
-    return (int(parts[0]), int(parts[1]), int(parts[2]))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))

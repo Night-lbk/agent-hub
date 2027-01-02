@@ -896,6 +896,105 @@ class TestAgentHub(unittest.TestCase):
         self.assertNotIn("[UNCOMMITTED_CHANGES_NOT_CHECKED]", after.stdout)
         self.assertIn("(1 entries)", after.stdout)
 
+    def test_contract_bump_registry_yaml_not_blocked_as_violation(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        _git(repo, "checkout", "-b", "feat/alpha-contract-bump")
+        (repo / "src" / "contracts" / "core_contracts.h").write_text("struct S { int x; };\n", encoding="utf-8")
+        bump = _run_py(hub_py, ["contract", "bump", "--hub", "agent_hub", "--id", "core-contracts", "--version", "1.1.0"], cwd=repo)
+        self.assertEqual(bump.returncode, 0, bump.stderr)
+        _git(repo, "add", "src/contracts/core_contracts.h", "agent_hub/contracts/REGISTRY.yaml", "agent_hub/board/DIGEST.md")
+        _git(repo, "commit", "-m", "bump contract to 1.1.0")
+
+        chk = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main"], cwd=repo)
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+        self.assertIn("[CONTRACT_APPROVAL_REQUIRED]", chk.stdout)
+        self.assertIn("agent_hub/contracts/REGISTRY.yaml", chk.stdout)
+        self.assertNotIn("[VIOLATION]", chk.stdout)
+        self.assertNotIn("[CONTRACT_BUMP_MISSING]", chk.stdout)
+
+        strict = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main", "--strict-contracts"], cwd=repo)
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("[CONTRACT_APPROVAL_REQUIRED]", strict.stdout)
+
+    def test_duplicate_adr_id_rejected_and_detected_by_check(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        a1 = _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "First ADR", "--status", "ACCEPTED", "--id", "ADR-0099"], cwd=repo)
+        self.assertEqual(a1.returncode, 0, a1.stderr)
+        a2 = _run_py(hub_py, ["adr", "new", "--hub", "agent_hub", "--title", "Dup ADR", "--status", "DEPRECATED", "--id", "ADR-0099"], cwd=repo)
+        self.assertEqual(a2.returncode, 1)
+        self.assertIn("already exists", a2.stderr)
+
+        # Manually planted duplicate ADR file must fail integrity check
+        dup_file = repo / "agent_hub" / "decisions" / "ADR-0099-planted.md"
+        write_frontmatter(dup_file, {"id": "ADR-0099", "title": "Planted", "status": "PROPOSED"}, "# Planted\n")
+        chk = _run_py(repo / "agent_hub" / "scripts" / "check_hub_integrity.py", ["--hub", "agent_hub"], cwd=repo)
+        self.assertEqual(chk.returncode, 1)
+        self.assertIn("Duplicate ADR id 'ADR-0099'", chk.stdout)
+
+    def test_strict_semver_and_yaml_roundtrip_and_malformed_rejection(self) -> None:
+        from _hub_parser import HubParseError, parse_semver
+
+        for bad in ("01.2.3", "1.02.3", "1.2.03", "١.٢.٣", "¹.².³", "v1.2.3", "1.2", "-1.0.0"):
+            self.assertIsNone(parse_semver(bad), f"Expected None for invalid semver {bad!r}")
+        self.assertEqual(parse_semver("0.0.0"), (0, 0, 0))
+        self.assertEqual(parse_semver("1.10.2"), (1, 10, 2))
+
+        tricky = {
+            'with "quote"': "val1",
+            "with 'single'": "val2",
+            r"with \backslash": r"a\b",
+            "multiline": "line1\nline2\tindented\r\nend",
+            "": "empty-key",
+        }
+        self.assertEqual(parse_yaml_text(dump_yaml(tricky)), tricky)
+
+        for malformed in ('a: "hello', "a: 'hello", "a: [1, 2, 3", 'a: "ok" garbage', 'a: ["unclosed]'):
+            with self.assertRaises(HubParseError, msg=f"Expected HubParseError for {malformed!r}"):
+                parse_yaml_text(malformed)
+
+    def test_dotfile_normalization_traversal_verify_and_csv_remove_blocker(self) -> None:
+        from _hub_model import load_hub_snapshot, safe_resolve_under
+        from _hub_parser import glob_match, load_yaml_file
+        from check_ownership import _normalize
+
+        self.assertEqual(_normalize(".github/workflows/ci.yml"), ".github/workflows/ci.yml")
+        self.assertEqual(_normalize("./.agent_hub/OWNERSHIP.yaml"), ".agent_hub/OWNERSHIP.yaml")
+        self.assertEqual(_normalize("dir/file "), "dir/file ")
+        self.assertFalse(glob_match(".env", "env"))
+        self.assertFalse(glob_match(".github/ci.yml", "github/**"))
+        self.assertTrue(glob_match("./src/alpha/a.h", "src/alpha/**"))
+
+        with self.assertRaises(ValueError):
+            safe_resolve_under(self.tmp, r"..\secret.yaml")
+        with self.assertRaises(ValueError):
+            safe_resolve_under(self.tmp, "/etc/passwd")
+
+        for bad_root in ("/etc", r"..\escape"):
+            bad_hub = self.tmp / f"bad_hr_{abs(hash(bad_root))}"
+            (bad_hub / "contracts").mkdir(parents=True)
+            (bad_hub / "OWNERSHIP.yaml").write_text(
+                f'version: "1"\nproject: "bad"\nhub_root: "{bad_root.replace(chr(92), chr(92)*2)}"\n'
+                'modules:\n  a:\n    agent_id: "a"\n    owners: ["@a"]\n    write_paths: ["src/a/**"]\n    board_file: "board/a.yaml"\n',
+                encoding="utf-8",
+            )
+            (bad_hub / "contracts" / "REGISTRY.yaml").write_text('version: "1"\ncontracts: {}\n', encoding="utf-8")
+            snap = load_hub_snapshot(bad_hub)
+            self.assertTrue(any("hub_root" in e for e in snap.errors), snap.errors)
+
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        vm = _run_py(hub_py, ["verify", "--hub", "agent_hub", "--repo", ".", "--module", "ghost"], cwd=repo)
+        self.assertEqual(vm.returncode, 2)
+        vc = _run_py(hub_py, ["verify", "--hub", "agent_hub", "--repo", ".", "--contract", "ghost"], cwd=repo)
+        self.assertEqual(vc.returncode, 2)
+
+        _run_py(hub_py, ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--add-blocker", "B1", "--add-blocker", "B2", "--add-blocker", "B3"], cwd=repo)
+        rm = _run_py(hub_py, ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--remove-blocker", "B1,B2"], cwd=repo)
+        self.assertEqual(rm.returncode, 0, rm.stderr)
+        self.assertEqual(load_yaml_file(repo / "agent_hub" / "board" / "alpha.yaml").get("blockers"), ["B3"])
+
     def test_handoff_bilingual_zh_and_chinese_cr_sections(self) -> None:
         import json
 
