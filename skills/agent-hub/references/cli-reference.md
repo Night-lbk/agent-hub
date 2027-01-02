@@ -16,7 +16,7 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | `cr transition` | `--id`, `--status`, `--commit`, `--note` | Transition CR state following the state machine (`RESOLVED` requires `--commit`) |
 | `contract bump` | `--id`, `--version X.Y.Z`, `--allow-same` | Increment contract SemVer (blocks downgrades), broadcast `NEEDS_SYNC`, and print `[SYNC_DOCS]` |
 | `adr new` | `--title`, `--modules`, `--owners`, `--status`, `--supersedes`, `--id` | Create numbered `ADR-XXXX-*.md`; with `--status ACCEPTED --supersedes <OLD>` auto-marks `<OLD>` as `SUPERSEDED` |
-| `board sync` | `--module`, `--repo .`, `--status`, `--summary`, `--contract ID=VER`, `--add-blocker`, `--clear-blockers`, `--add-shim CR=PATH`, `--remove-shim CR`, `--stacked-on`, `--add-strip-commit SHA=REASON`, `--clear-strip-commits`, `--verify-profiles`, `--verify-status PASS\|FAIL` | Update `board/<module>.yaml` with Git branch/HEAD SHA and regenerate `DIGEST.md` |
+| `board sync` | `--module`, `--repo .`, `--status`, `--summary`, `--contract ID=VER`, `--add-blocker`, `--remove-blocker`, `--clear-blockers`, `--add-shim CR=PATH`, `--remove-shim CR`, `--stacked-on`, `--add-strip-commit SHA=REASON`, `--clear-strip-commits`, `--verify-profiles`, `--verify-status PASS\|FAIL` | Update `board/<module>.yaml` with Git branch/HEAD SHA and regenerate `DIGEST.md` |
 | `check` | `--module`, `--repo .`, `--files`, `--working-tree`, `--staged`, `--git-base <ref\|auto>`, `--strict`, `--strict-contracts`, `--strict-governance`, `--json` | Run ownership boundary check and hub integrity validation |
 | `verify` | `--repo .`, `--contract`, `--module`, `--dry-run`, `--timeout`, `--json` | Execute configured contract `verify_cmd` and module `verify_cmds` |
 | `upstream check` | `--repo .`, `--strict`, `--json` | Compare sibling repo HEADs against `upstream_repos.*.pinned_sha` in `REGISTRY.yaml` |
@@ -51,6 +51,7 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | `TARGET BRANCH MISMATCH` | `hub.py pr-brief` | `--target-branch` differs from `OWNERSHIP.yaml`'s `default_base_branch`. Retarget the PR to the right base branch. |
 | `[NO_RESOLUTION_NOTE]` | `hub.py handoff` | A `RESOLVED` CR has an empty or trivial resolution note (e.g. `done`). Inspect `git show --stat <sha>` before adapting. |
 | `[TEMPLATE_AC]` | `hub.py handoff` | CR Acceptance Criteria still contains only the default template placeholder. Inspect the CR file or resolution commit directly. |
+| `[UNCOMMITTED_CHANGES_NOT_CHECKED]` | `check_ownership.py` | `--git-base` found 0 committed entries while the working tree has uncommitted edits. Run `hub.py check --module <mod> --working-tree` before committing. |
 
 ## 4. CR State Machine
 

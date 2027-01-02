@@ -855,6 +855,46 @@ class TestAgentHub(unittest.TestCase):
         sync_lines = [ln for ln in ho.stdout.splitlines() if "board sync --module alpha" in ln]
         self.assertEqual(len(sync_lines), 1)
         self.assertNotIn("--clear-blockers", sync_lines[0])
+        self.assertIn("--remove-blocker CR-DONE-01", sync_lines[0])
+
+        # Verify surgical --remove-blocker keeps CR-STILL-OPEN intact
+        rm = _run_py(hub_py, ["board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".", "--remove-blocker", "CR-DONE-01"], cwd=repo)
+        self.assertEqual(rm.returncode, 0, rm.stderr)
+        from _hub_parser import load_yaml_file
+        board_alpha = load_yaml_file(repo / "agent_hub" / "board" / "alpha.yaml")
+        self.assertEqual(board_alpha.get("blockers"), ["CR-STILL-OPEN"])
+
+    def test_check_git_base_warns_on_uncommitted_changes_zero_noise_when_clean(self) -> None:
+        import json
+
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+        _git(repo, "checkout", "-b", "feat/alpha-wt-hint")
+
+        # Clean working tree identical to main: silent (zero noise)
+        clean = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main"], cwd=repo)
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.assertNotIn("[UNCOMMITTED_CHANGES_NOT_CHECKED]", clean.stdout)
+        clean_j = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main", "--json"], cwd=repo)
+        self.assertEqual(json.loads(clean_j.stdout)["ownership"]["uncommitted_working_tree_count"], 0)
+
+        # Uncommitted change with 0 committed entries: warns without failing
+        dirty_file = repo / "src" / "alpha" / "dirty.h"
+        dirty_file.write_text("int dirty();\n", encoding="utf-8")
+        warn = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main"], cwd=repo)
+        self.assertEqual(warn.returncode, 0, warn.stdout + warn.stderr)
+        self.assertIn("[UNCOMMITTED_CHANGES_NOT_CHECKED]", warn.stdout)
+        self.assertIn("--working-tree", warn.stdout)
+        warn_j = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main", "--json"], cwd=repo)
+        self.assertEqual(json.loads(warn_j.stdout)["ownership"]["uncommitted_working_tree_count"], 1)
+
+        # Once committed, --git-base sees 1 entry and stays silent
+        _git(repo, "add", "src/alpha/dirty.h")
+        _git(repo, "commit", "-m", "commit dirty.h")
+        after = _run_py(hub_py, ["check", "--hub", "agent_hub", "--module", "alpha", "--git-base", "main"], cwd=repo)
+        self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+        self.assertNotIn("[UNCOMMITTED_CHANGES_NOT_CHECKED]", after.stdout)
+        self.assertIn("(1 entries)", after.stdout)
 
     def test_handoff_bilingual_zh_and_chinese_cr_sections(self) -> None:
         import json

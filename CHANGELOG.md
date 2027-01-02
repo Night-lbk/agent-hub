@@ -5,6 +5,8 @@ All notable changes to Agent Hub are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Zero-noise uncommitted-change hint in `check_ownership.py`**: when `--git-base` evaluates 0 committed entries while the working tree has uncommitted files, emits `[UNCOMMITTED_CHANGES_NOT_CHECKED]` pointing to `--working-tree` (silent when clean).
+- **Surgical blocker removal (`board sync --remove-blocker <ID>`)**: symmetric with `--remove-shim`; `hub.py handoff` emits `--remove-blocker` for resolved blockers when other unresolved blockers remain.
 - **Pull-based `hub.py handoff` CLI** (`--module` / `--to`, `--repo .`, `--lang en|zh`, `--json`): generates a compact bilingual 3-zone actionable handoff brief (top scope/conflict-arbitration banner + prioritized `- [ ]` Checklist, middle EN/ZH CR & ADR upstream notes with `[NO_RESOLUTION_NOTE]` / `[TEMPLATE_AC]` gap alerts, bottom safe closeout commands omitting `--clear-blockers` when unresolved blockers remain), or a single-line `UP_TO_DATE` when clean.
 
 ### Changed

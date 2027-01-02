@@ -605,6 +605,9 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         sync_parts.append("--clear-strip-commits")
     if msnap.blockers and not unresolved_blockers:
         sync_parts.append("--clear-blockers")
+    elif resolved_blocker_ids and unresolved_blockers:
+        for bid in resolved_blocker_ids:
+            sync_parts.append(f"--remove-blocker {bid}")
     closeout_cmds.append(" ".join(sync_parts))
     closeout_cmds.append(f"{hub_cli} check --module {mod} --git-base auto")
 
@@ -954,6 +957,9 @@ def cmd_board_sync(args: argparse.Namespace) -> int:
         board["consumed_contracts"] = consumed
     if args.clear_blockers:
         board["blockers"] = []
+    if args.remove_blocker:
+        to_remove = {b.strip() for b in args.remove_blocker if b.strip()}
+        board["blockers"] = [b for b in list(board.get("blockers", [])) if str(b).strip() not in to_remove]
     if args.add_blocker:
         blockers = list(board.get("blockers", []))
         for b in args.add_blocker:
@@ -1356,6 +1362,7 @@ def main() -> int:
     p_bsync.add_argument("--summary")
     p_bsync.add_argument("--contract", action="append")
     p_bsync.add_argument("--add-blocker", action="append")
+    p_bsync.add_argument("--remove-blocker", action="append", help="Remove specific blocker ID(s)")
     p_bsync.add_argument("--clear-blockers", action="store_true")
     p_bsync.add_argument("--add-shim", action="append")
     p_bsync.add_argument("--remove-shim", action="append")

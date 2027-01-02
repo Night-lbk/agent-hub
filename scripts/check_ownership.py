@@ -261,6 +261,15 @@ def run_ownership_check(
     contract_bump_missing = bool(contract_hits) and not registry_updated
     scope_split_suggested = sorted(other_modules_mixed) if (touched_own and other_modules_mixed) else []
 
+    uncommitted_wt_count = 0
+    if git_base is not None and len(filtered_entries) == 0:
+        try:
+            wt_raw = _git_working_tree_entries(repo_path)
+            wt_filtered = [(st, fp) for st, fp in wt_raw if not matches_any(fp, _IGNORED_NOISE_PATTERNS)]
+            uncommitted_wt_count = len(wt_filtered)
+        except RuntimeError:
+            uncommitted_wt_count = 0
+
     failed = (
         bool(violations)
         or (strict_contracts and (bool(contract_hits) or contract_bump_missing))
@@ -270,6 +279,7 @@ def run_ownership_check(
         "module": resolved_mod,
         "hub_root": hub_root,
         "entries_count": len(filtered_entries),
+        "uncommitted_working_tree_count": uncommitted_wt_count,
         "status": "FAIL" if failed else "PASS",
         "violations": violations,
         "contract_hits": contract_hits,
@@ -326,6 +336,16 @@ def print_ownership_report(result: dict) -> None:
     if result["strict_governance"] and result["governance_hits"]:
         print(style("[FAIL]", "red") + " --strict-governance enabled and governance files were modified.")
         return
+    wt_cnt = result.get("uncommitted_working_tree_count", 0)
+    if wt_cnt > 0:
+        print(
+            style("[UNCOMMITTED_CHANGES_NOT_CHECKED]", "yellow")
+            + f" Working tree has {wt_cnt} uncommitted file(s) not covered by --git-base."
+        )
+        print(
+            f"  Action: run 'hub.py check --module {mod} --working-tree' before committing, "
+            "or commit first and re-run --git-base."
+        )
     print(style("[PASS]", "green") + " No out-of-boundary edits found.")
 
 
