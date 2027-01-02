@@ -721,6 +721,179 @@ class TestAgentHub(unittest.TestCase):
         self.assertIn(".agent_hub/scripts/hub.py", installed_skill)
         self.assertFalse((solo / "CLAUDE.md").exists())
 
+    def test_handoff_up_to_date_and_full_three_zone_brief(self) -> None:
+        import json
+
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+
+        # Fresh repo: auto-detects alpha from git config agent.module -> UP_TO_DATE
+        up = _run_py(hub_py, ["handoff", "--hub", "agent_hub", "--repo", "."], cwd=repo)
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+        self.assertIn("UP_TO_DATE", up.stdout)
+        up_j = _run_py(hub_py, ["handoff", "--hub", "agent_hub", "--repo", ".", "--json"], cwd=repo)
+        self.assertEqual(up_j.returncode, 0, up_j.stderr)
+        up_data = json.loads(up_j.stdout)
+        self.assertEqual(up_data["status"], "UP_TO_DATE")
+        self.assertEqual(up_data["pending_count"], 0)
+
+        # Build a rich handoff scenario: CR resolved with real note & real AC + shim + strip commit + drift + ADR
+        cr = _run_py(
+            hub_py,
+            [
+                "cr", "new", "--hub", "agent_hub",
+                "--from", "alpha", "--to", "beta",
+                "--id", "CR-HO-01",
+                "--contract", "core-contracts",
+                "--title", "Add retry counter",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(cr.returncode, 0, cr.stderr)
+        cr_file = next((repo / "agent_hub" / "rfc").glob("CR-HO-01*.md"))
+        cr_text = cr_file.read_text(encoding="utf-8").replace(
+            "- [ ] Target module tests and `check_hub_integrity.py` pass.",
+            "- [ ] Return deep-copied records and reject negative max_retries.",
+        )
+        cr_file.write_text(cr_text, encoding="utf-8")
+
+        adr = _run_py(
+            hub_py,
+            ["adr", "new", "--hub", "agent_hub", "--title", "Retry ownership rule", "--modules", "alpha,beta", "--status", "ACCEPTED"],
+            cwd=repo,
+        )
+        self.assertEqual(adr.returncode, 0, adr.stderr)
+
+        bs = _run_py(
+            hub_py,
+            [
+                "board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".",
+                "--status", "BLOCKED",
+                "--add-blocker", "CR-HO-01",
+                "--add-shim", "CR-HO-01=src/alpha/shim.h",
+                "--add-strip-commit", "cafe1234=temp-base",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(bs.returncode, 0, bs.stderr)
+
+        bump = _run_py(hub_py, ["contract", "bump", "--hub", "agent_hub", "--id", "core-contracts", "--version", "1.1.0"], cwd=repo)
+        self.assertEqual(bump.returncode, 0, bump.stderr)
+
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-HO-01", "--status", "IMPLEMENTING"], cwd=repo)
+        res = _run_py(
+            hub_py,
+            [
+                "cr", "transition", "--hub", "agent_hub", "--id", "CR-HO-01",
+                "--status", "RESOLVED", "--commit", "1234abcd",
+                "--note", "Implemented retry counter with deepcopy isolation",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        ho = _run_py(hub_py, ["handoff", "--hub", "agent_hub", "--to", "alpha"], cwd=repo)
+        self.assertEqual(ho.returncode, 0, ho.stdout + ho.stderr)
+        out_lines = ho.stdout.splitlines()
+        self.assertLessEqual(len(out_lines), 45, ho.stdout)
+        for idx, line in enumerate(out_lines, start=1):
+            self.assertEqual(line, line.rstrip(), f"Trailing whitespace at line {idx}: {line!r}")
+
+        self.assertIn("Write ONLY:", ho.stdout)
+        self.assertIn("pause and confirm with the user", ho.stdout)
+        self.assertIn("## Checklist (complete ALL before finishing)", ho.stdout)
+        self.assertIn("[CLEANUP_DUE]", ho.stdout)
+        self.assertIn("[STRIP_REQUIRED]", ho.stdout)
+        self.assertIn("[NEEDS_SYNC]", ho.stdout)
+        self.assertIn("[CLOSEOUT]", ho.stdout)
+        self.assertIn("Implemented retry counter with deepcopy isolation", ho.stdout)
+        self.assertIn("Return deep-copied records and reject negative max_retries.", ho.stdout)
+        self.assertIn("ADR-0001", ho.stdout)
+        self.assertNotIn("[NO_RESOLUTION_NOTE]", ho.stdout)
+        self.assertNotIn("[TEMPLATE_AC]", ho.stdout)
+        self.assertIn("--contract core-contracts=1.1.0", ho.stdout)
+        self.assertIn("--remove-shim CR-HO-01", ho.stdout)
+        self.assertIn("--clear-strip-commits", ho.stdout)
+        self.assertIn("--clear-blockers", ho.stdout)
+        self.assertIn("check --module alpha --git-base auto", ho.stdout)
+
+        ho_j = _run_py(hub_py, ["handoff", "--hub", "agent_hub", "--to", "alpha", "--json"], cwd=repo)
+        self.assertEqual(ho_j.returncode, 0, ho_j.stderr)
+        data = json.loads(ho_j.stdout)
+        self.assertEqual(data["status"], "PENDING")
+        self.assertEqual(data["unresolved_blockers"], [])
+        self.assertFalse(data["context_crs"][0]["note_missing"])
+        self.assertFalse(data["context_crs"][0]["ac_is_template"])
+
+    def test_handoff_missing_note_and_partial_blocker_safety(self) -> None:
+        repo = self._init_git_hub_repo()
+        hub_py = repo / "agent_hub" / "scripts" / "hub.py"
+
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--id", "CR-DONE-01", "--title", "Done vaguely"], cwd=repo)
+        _run_py(hub_py, ["cr", "new", "--hub", "agent_hub", "--from", "alpha", "--to", "beta", "--id", "CR-STILL-OPEN", "--title", "Still pending"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-DONE-01", "--status", "IMPLEMENTING"], cwd=repo)
+        _run_py(hub_py, ["cr", "transition", "--hub", "agent_hub", "--id", "CR-DONE-01", "--status", "RESOLVED", "--commit", "dead9999", "--note", "done"], cwd=repo)
+
+        bs = _run_py(
+            hub_py,
+            [
+                "board", "sync", "--hub", "agent_hub", "--module", "alpha", "--repo", ".",
+                "--status", "BLOCKED",
+                "--add-blocker", "CR-DONE-01",
+                "--add-blocker", "CR-STILL-OPEN",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(bs.returncode, 0, bs.stderr)
+
+        ho = _run_py(hub_py, ["handoff", "--hub", "agent_hub", "--module", "alpha"], cwd=repo)
+        self.assertEqual(ho.returncode, 0, ho.stdout + ho.stderr)
+        self.assertIn("[NO_RESOLUTION_NOTE]", ho.stdout)
+        self.assertIn("git show --stat dead9999", ho.stdout)
+        self.assertIn("[TEMPLATE_AC]", ho.stdout)
+        self.assertIn("# Note: --clear-blockers omitted; unresolved blockers remain: CR-STILL-OPEN", ho.stdout)
+        sync_lines = [ln for ln in ho.stdout.splitlines() if "board sync --module alpha" in ln]
+        self.assertEqual(len(sync_lines), 1)
+        self.assertNotIn("--clear-blockers", sync_lines[0])
+
+    def test_handoff_bilingual_zh_and_chinese_cr_sections(self) -> None:
+        import json
+
+        hub_py = SCRIPTS_DIR / "hub.py"
+        ex_hub = str(HUB_ROOT / "examples" / "modular-service")
+
+        # Auto-inherits language: "zh" from examples/modular-service/OWNERSHIP.yaml
+        zh = _run_py(hub_py, ["handoff", "--hub", ex_hub, "--to", "billing"])
+        self.assertEqual(zh.returncode, 0, zh.stdout + zh.stderr)
+        for idx, line in enumerate(zh.stdout.splitlines(), start=1):
+            self.assertEqual(line, line.rstrip(), f"Trailing whitespace at line {idx}: {line!r}")
+        self.assertIn("# 交接单（Handoff）: billing", zh.stdout)
+        self.assertIn("## 待办清单（收尾前全部完成）", zh.stdout)
+        self.assertIn("## 上下文与上游备注", zh.stdout)
+        self.assertIn("## 建议收尾命令（若范围有变请自行微调）", zh.stdout)
+        self.assertIn("仅允许修改:", zh.stdout)
+        self.assertIn("若用户口头要求与下方 CR/契约/ADR 冲突", zh.stdout)
+        self.assertIn("验收标准:", zh.stdout)
+        self.assertIn("Schema 校验测试", zh.stdout)
+        self.assertNotIn("[TEMPLATE_AC]", zh.stdout)
+        self.assertNotIn("--clear-blockers", [ln for ln in zh.stdout.splitlines() if "board sync" in ln][0])
+
+        # --lang en overrides output language while still extracting Chinese CR Acceptance Criteria
+        en = _run_py(hub_py, ["handoff", "--hub", ex_hub, "--to", "billing", "--lang", "en"])
+        self.assertEqual(en.returncode, 0, en.stdout + en.stderr)
+        self.assertIn("# Handoff: billing", en.stdout)
+        self.assertIn("## Checklist (complete ALL before finishing)", en.stdout)
+        self.assertIn("Schema 校验测试", en.stdout)
+        self.assertNotIn("[TEMPLATE_AC]", en.stdout)
+
+        # Clean module with --lang zh outputs localized UP_TO_DATE and JSON language="zh"
+        clean_zh = _run_py(hub_py, ["handoff", "--hub", ex_hub, "--to", "gateway", "--lang", "zh"])
+        self.assertEqual(clean_zh.returncode, 0, clean_zh.stderr)
+        self.assertIn("UP_TO_DATE: 模块 'gateway' 当前无待处理交接项。", clean_zh.stdout)
+        clean_j = _run_py(hub_py, ["handoff", "--hub", ex_hub, "--to", "gateway", "--lang", "zh", "--json"])
+        self.assertEqual(clean_j.returncode, 0, clean_j.stderr)
+        self.assertEqual(json.loads(clean_j.stdout)["language"], "zh")
+
 
 if __name__ == "__main__":
     unittest.main()

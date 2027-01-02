@@ -4,6 +4,9 @@ All notable changes to Agent Hub are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Pull-based `hub.py handoff` CLI** (`--module` / `--to`, `--repo .`, `--lang en|zh`, `--json`): generates a compact bilingual 3-zone actionable handoff brief (top scope/conflict-arbitration banner + prioritized `- [ ]` Checklist, middle EN/ZH CR & ADR upstream notes with `[NO_RESOLUTION_NOTE]` / `[TEMPLATE_AC]` gap alerts, bottom safe closeout commands omitting `--clear-blockers` when unresolved blockers remain), or a single-line `UP_TO_DATE` when clean.
+
 ### Changed
 - **License**: adopted the **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`) across `LICENSE`, `pyproject.toml`, `README*.md`, `CONTRIBUTING.md`, and all SPDX script/test headers.
 

@@ -10,6 +10,7 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | `init` | `--target`, `--project`, `--modules`, `--stack`, `--lang en\|zh`, `--base-branch`, `--install-ide-rules`, `--install-skill`, `--install-ci github\|gitlab\|both`, `--install-hook`, `--module-me`, `--interactive`, `--force` | Bootstrap `agent_hub/` (and optionally IDE rules, Agent Skill, CI workflows, and `pre-push` hook) |
 | `doctor` | `--repo .`, `--json` | Check Python, `OWNERSHIP.yaml`, `.gitignore`, `agent.module`, `pre-push` hook, `agent_skill`, `default_base_branch`, `upstream_repos`, and integrity |
 | `status` | `--module <me>`, `--json` | One-screen brief: module statuses, drifts, inbox/outbox CRs, and `CLEANUP_DUE` shims |
+| `handoff` | `--module` / `--to`, `--repo .`, `--lang en\|zh`, `--json` | Generate a compact bilingual 3-zone actionable handoff brief (Checklist, CR/ADR notes, safe closeout commands) or `UP_TO_DATE` |
 | `cr new` | `--from`, `--to`, `--priority P0\|P1\|P2\|P3`, `--title`, `--files`, `--contract`, `--id` | Create collision-free `CR-<YYYYMMDD>-<from>-<NN>-*.md` and refresh `DIGEST.md` |
 | `cr list` | `--to`, `--from`, `--open`, `--json` | Filter and list CR records |
 | `cr transition` | `--id`, `--status`, `--commit`, `--note` | Transition CR state following the state machine (`RESOLVED` requires `--commit`) |
@@ -48,6 +49,8 @@ All commands run via `python3 -B agent_hub/scripts/hub.py <command>` (Windows: `
 | `VERIFICATION_STALE` | `check_hub_integrity.py` | Module is `READY_FOR_MERGE` with `verification.status != PASS` or `verification.sha != head_sha`. Re-run tests and sync verification evidence. |
 | `UPSTREAM_DRIFT` | `hub.py upstream check` | Local sibling repo HEAD moved away from `pinned_sha`. Review upstream contract changes and update pin deliberately. |
 | `TARGET BRANCH MISMATCH` | `hub.py pr-brief` | `--target-branch` differs from `OWNERSHIP.yaml`'s `default_base_branch`. Retarget the PR to the right base branch. |
+| `[NO_RESOLUTION_NOTE]` | `hub.py handoff` | A `RESOLVED` CR has an empty or trivial resolution note (e.g. `done`). Inspect `git show --stat <sha>` before adapting. |
+| `[TEMPLATE_AC]` | `hub.py handoff` | CR Acceptance Criteria still contains only the default template placeholder. Inspect the CR file or resolution commit directly. |
 
 ## 4. CR State Machine
 

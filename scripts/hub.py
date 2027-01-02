@@ -300,6 +300,407 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+_TRIVIAL_NOTES = {
+    "",
+    "done",
+    "ok",
+    "fixed",
+    "resolved",
+    "lgtm",
+    "merged",
+    "finished",
+    "completed",
+    "完成",
+    "已完成",
+    "已修复",
+    "已解决",
+}
+_DEFAULT_AC_SNIPPET = "target module tests and `check_hub_integrity.py` pass."
+
+_HANDOFF_LABELS: Dict[str, Dict[str, str]] = {
+    "en": {
+        "up_to_date": "UP_TO_DATE: module '{mod}' has no pending handoff items.",
+        "title_one": "# Handoff: {mod} (1 pending item)",
+        "title_many": "# Handoff: {mod} ({n} pending items)",
+        "banner_scope": "> Write ONLY: {write} | Base: `{base}` (sync first if behind)",
+        "banner_rule": "> Rule: read this brief before editing; if user instructions conflict with a CR/Contract/ADR below, pause and confirm with the user.",
+        "sec_checklist": "## Checklist (complete ALL before finishing)",
+        "chk_cr": "[{priority}/{status}] Handle `{cr_id}` from `{src}`: {title}{tfiles}",
+        "chk_shim": "[CLEANUP_DUE] Remove `{path}` (`{cr_id}` RESOLVED)",
+        "chk_strip": "[STRIP_REQUIRED] Rebase `--onto` to strip `{sha}` ({reason})",
+        "chk_drift": "[NEEDS_SYNC] Adapt `{cid}` `{old} -> {new}` ({files})",
+        "chk_unblocked": "[UNBLOCKED] Resume after `{cr_id}` RESOLVED: {title}",
+        "chk_closeout": "[CLOSEOUT] Run verify, adjust & run `board sync`, finish with `hub.py check`",
+        "sec_context": "## Context & Upstream Notes",
+        "note_missing": "  - Note: [NO_RESOLUTION_NOTE] -> {fallback}",
+        "note_line": "  - Note: {note}",
+        "ac_template": "  - AC: [TEMPLATE_AC] -> {fallback}",
+        "ac_line": "  - AC: {items}",
+        "fb_git_show": "inspect `git show --stat {sha}`",
+        "fb_git_show_unclear": "inspect `git show --stat {sha}` if unclear",
+        "fb_read_file": "read `{file}`",
+        "more_crs": "- ... +{n} more CR(s) (inspect `{hub_root}/rfc/`)",
+        "more_adrs": "- ... +{n} more ADR(s) (inspect `{hub_root}/decisions/`)",
+        "keep_blockers": "- Keep unresolved blocker(s): {items}",
+        "no_notes": "- No additional CR/ADR notes; inspect drifted contract files directly.",
+        "sec_closeout": "## Suggested Closeout (adjust if scope changed)",
+        "omit_clear_blockers": "# Note: --clear-blockers omitted; unresolved blockers remain: {items}",
+    },
+    "zh": {
+        "up_to_date": "UP_TO_DATE: 模块 '{mod}' 当前无待处理交接项。",
+        "title_one": "# 交接单（Handoff）: {mod}（1 项待处理）",
+        "title_many": "# 交接单（Handoff）: {mod}（{n} 项待处理）",
+        "banner_scope": "> 仅允许修改: {write} | 基线分支: `{base}`（若落后请先同步）",
+        "banner_rule": "> 规则: 改代码前先完整阅读本交接单；若用户口头要求与下方 CR/契约/ADR 冲突，请先暂停并向用户确认。",
+        "sec_checklist": "## 待办清单（收尾前全部完成）",
+        "chk_cr": "[{priority}/{status}] 处理来自 `{src}` 的 `{cr_id}`: {title}{tfiles}",
+        "chk_shim": "[CLEANUP_DUE] 删除临时适配层 `{path}`（`{cr_id}` 已 RESOLVED）",
+        "chk_strip": "[STRIP_REQUIRED] 执行 rebase `--onto` 剥离 `{sha}`（{reason}）",
+        "chk_drift": "[NEEDS_SYNC] 适配契约 `{cid}` `{old} -> {new}`（{files}）",
+        "chk_unblocked": "[UNBLOCKED] `{cr_id}` 已 RESOLVED，可继续推进: {title}",
+        "chk_closeout": "[CLOSEOUT] 执行 verify，按需调整并运行 `board sync`，最后以 `hub.py check` 收尾",
+        "sec_context": "## 上下文与上游备注",
+        "note_missing": "  - 备注: [NO_RESOLUTION_NOTE] -> {fallback}",
+        "note_line": "  - 备注: {note}",
+        "ac_template": "  - 验收标准: [TEMPLATE_AC] -> {fallback}",
+        "ac_line": "  - 验收标准: {items}",
+        "fb_git_show": "查看 `git show --stat {sha}`",
+        "fb_git_show_unclear": "若不明确请查看 `git show --stat {sha}`",
+        "fb_read_file": "阅读 `{file}`",
+        "more_crs": "- …… 其余 {n} 条 CR 请查看 `{hub_root}/rfc/`",
+        "more_adrs": "- …… 其余 {n} 条 ADR 请查看 `{hub_root}/decisions/`",
+        "keep_blockers": "- 保留未解除阻塞项: {items}",
+        "no_notes": "- 暂无额外 CR/ADR 备注，请直接查看发生漂移的契约文件。",
+        "sec_closeout": "## 建议收尾命令（若范围有变请自行微调）",
+        "omit_clear_blockers": "# 提示: 已省略 --clear-blockers；仍有未解除阻塞项: {items}",
+    },
+}
+
+
+def _extract_markdown_section(body: str, heading_pattern: str) -> List[str]:
+    lines = body.splitlines()
+    in_sec = False
+    collected: List[str] = []
+    for line in lines:
+        if re.match(r"^##\s+", line):
+            if in_sec:
+                break
+            if re.search(heading_pattern, line, flags=re.IGNORECASE):
+                in_sec = True
+                continue
+        elif in_sec:
+            collected.append(line.rstrip())
+    return collected
+
+
+def _extract_cr_signals(rfc_dir: Path, cr) -> dict:
+    cr_path = rfc_dir / cr.file_name
+    ac_items: List[str] = []
+    ac_is_template = True
+    resolution_note = ""
+    if cr_path.is_file():
+        try:
+            _, body = load_frontmatter(cr_path)
+        except HubParseError:
+            body = ""
+        ac_lines = _extract_markdown_section(body, r"acceptance criteria|验收标准")
+        for line in ac_lines:
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                cleaned = re.sub(r"^- \[[ xX]\]\s*", "", stripped).lstrip("- ").strip()
+                if cleaned:
+                    ac_items.append(cleaned)
+        if ac_items and not (len(ac_items) == 1 and ac_items[0].lower() == _DEFAULT_AC_SNIPPET):
+            ac_is_template = False
+
+        log_lines = _extract_markdown_section(body, r"resolution log|处理记录")
+        note_candidates = [ln.strip() for ln in log_lines if ln.strip().startswith("- ")]
+        if note_candidates:
+            status_entry = next((ln for ln in reversed(note_candidates) if "status changed to" in ln), None)
+            if status_entry is not None:
+                m = re.search(r"status changed to `[^`]+`(?:\s*\(commit:\s*`[^`]+`\))?:\s*(.+)$", status_entry)
+                resolution_note = m.group(1).strip() if m else ""
+            else:
+                meaningful = []
+                for ln in note_candidates:
+                    txt = ln.lstrip("- ").strip()
+                    if txt.endswith((":", "：")) or ("待" in txt and "填写" in txt):
+                        continue
+                    meaningful.append(txt)
+                if meaningful:
+                    resolution_note = meaningful[-1]
+
+    note_norm = resolution_note.strip().rstrip(".!。！").lower()
+    note_missing = (note_norm in _TRIVIAL_NOTES) or (len(note_norm) < 6)
+    return {
+        "ac_items": ac_items[:2],
+        "ac_is_template": ac_is_template,
+        "resolution_note": resolution_note,
+        "note_missing": note_missing,
+    }
+
+
+def cmd_handoff(args: argparse.Namespace) -> int:
+    hub_dir = resolve_hub_dir(args.hub)
+    repo_dir = Path(args.repo).resolve()
+    snap = load_hub_snapshot(hub_dir)
+    if snap.errors and not snap.modules:
+        if args.json:
+            print(json.dumps({"status": "ERROR", "errors": snap.errors}, ensure_ascii=False, indent=2))
+        else:
+            for e in snap.errors:
+                print(f"{style('[ERROR]', 'red')} {e}", file=sys.stderr)
+        return 2
+
+    chosen = (args.lang or snap.language or "en").lower()
+    t = _HANDOFF_LABELS.get(chosen, _HANDOFF_LABELS["en"])
+
+    mod = args.module or (_git_output(repo_dir, ["config", "--get", "agent.module"]) if (repo_dir / ".git").exists() else "")
+    if not mod:
+        print(
+            "[ERROR] --module/--to not provided and 'git config agent.module' is unset. "
+            "Pass --module <name> or run: git config agent.module <name>",
+            file=sys.stderr,
+        )
+        return 2
+    if mod not in snap.modules:
+        known = ", ".join(sorted(snap.modules.keys()))
+        print(f"[ERROR] Unknown module '{mod}'. Known modules: {known}", file=sys.stderr)
+        return 2
+
+    msnap = snap.modules[mod]
+    cr_by_id = {c.id: c for c in snap.crs}
+    inbox_crs = [c for c in snap.open_crs if c.to_module == mod]
+    cleanup_shims = [s for s in msnap.shims if s.cleanup_due]
+    cleanup_cr_ids = {s.cr_id for s in cleanup_shims}
+    drifts = list(msnap.drifts)
+    drift_contract_ids = {d.contract_id for d in drifts}
+    strip_commits = dict(msnap.strip_before_merge)
+
+    resolved_blocker_ids = [b for b in msnap.blockers if b in cr_by_id and cr_by_id[b].status == "RESOLVED"]
+    unresolved_blockers = [b for b in msnap.blockers if b not in resolved_blocker_ids]
+
+    context_resolved_ids: List[str] = []
+    for cid in list(msnap.blockers) + [s.cr_id for s in cleanup_shims] + list(msnap.related_crs):
+        c = cr_by_id.get(cid)
+        if not c or c.status != "RESOLVED":
+            continue
+        if (
+            cid in resolved_blocker_ids
+            or cid in cleanup_cr_ids
+            or (c.related_contract and c.related_contract in drift_contract_ids)
+        ):
+            if cid not in context_resolved_ids:
+                context_resolved_ids.append(cid)
+    for c in snap.closed_crs:
+        if c.status == "RESOLVED" and c.related_contract and c.related_contract in drift_contract_ids:
+            if c.id not in context_resolved_ids:
+                context_resolved_ids.append(c.id)
+
+    unblocked_only_ids = [cid for cid in resolved_blocker_ids if cid not in cleanup_cr_ids]
+    pending_count = len(inbox_crs) + len(cleanup_shims) + len(strip_commits) + len(drifts) + len(unblocked_only_ids)
+    base_branch = snap.default_base_branch or "main"
+
+    if pending_count == 0:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "project": snap.project,
+                        "module": mod,
+                        "language": chosen,
+                        "status": "UP_TO_DATE",
+                        "pending_count": 0,
+                        "write_paths": msnap.write_paths,
+                        "default_base_branch": base_branch,
+                        "unresolved_blockers": unresolved_blockers,
+                        "checklist": [],
+                        "context_crs": [],
+                        "adrs": [],
+                        "closeout_commands": [],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print(t["up_to_date"].format(mod=mod))
+        return 0
+
+    checklist: List[str] = []
+    for cr in inbox_crs:
+        tfiles = f" ({', '.join(f'`{f}`' for f in cr.target_files)})" if cr.target_files else ""
+        checklist.append(
+            t["chk_cr"].format(
+                priority=cr.priority,
+                status=cr.status,
+                cr_id=cr.id,
+                src=cr.from_module,
+                title=cr.title,
+                tfiles=tfiles,
+            )
+        )
+    for sh in cleanup_shims:
+        checklist.append(t["chk_shim"].format(path=sh.shim_path, cr_id=sh.cr_id))
+    for sha, reason in sorted(strip_commits.items()):
+        checklist.append(t["chk_strip"].format(sha=sha, reason=reason))
+    for d in drifts:
+        cspec = snap.contracts.get(d.contract_id)
+        cfiles = ", ".join(f"`{f}`" for f in cspec.files) if cspec and cspec.files else "-"
+        checklist.append(t["chk_drift"].format(cid=d.contract_id, old=d.adapted_version, new=d.current_version, files=cfiles))
+    for cid in unblocked_only_ids:
+        cr = cr_by_id[cid]
+        checklist.append(t["chk_unblocked"].format(cr_id=cid, title=cr.title))
+    checklist.append(t["chk_closeout"])
+
+    rfc_dir = hub_dir / "rfc"
+    ordered_ctx_crs = list(inbox_crs)
+    seen_ctx = {c.id for c in ordered_ctx_crs}
+    for cid in context_resolved_ids:
+        if cid not in seen_ctx and cid in cr_by_id:
+            ordered_ctx_crs.append(cr_by_id[cid])
+            seen_ctx.add(cid)
+
+    ctx_cr_payload: List[dict] = []
+    for cr in ordered_ctx_crs:
+        sig = _extract_cr_signals(rfc_dir, cr)
+        ctx_cr_payload.append(
+            {
+                "id": cr.id,
+                "status": cr.status,
+                "priority": cr.priority,
+                "from_module": cr.from_module,
+                "to_module": cr.to_module,
+                "title": cr.title,
+                "file": f"rfc/{cr.file_name}",
+                "resolution_commit": cr.resolution_commit,
+                "ac_items": sig["ac_items"],
+                "ac_is_template": sig["ac_is_template"],
+                "resolution_note": sig["resolution_note"],
+                "note_missing": sig["note_missing"],
+            }
+        )
+
+    rel_adrs = [
+        a
+        for a in snap.adrs
+        if a.status == "ACCEPTED" and (not a.affected_modules or mod in a.affected_modules)
+    ]
+
+    hub_cli = f"python3 -B {snap.hub_root}/scripts/hub.py"
+    closeout_cmds: List[str] = []
+    if msnap.verify_cmds:
+        closeout_cmds.append(f"{hub_cli} verify --module {mod}")
+    for d in drifts:
+        cspec = snap.contracts.get(d.contract_id)
+        if cspec and cspec.verify_cmd:
+            closeout_cmds.append(f"{hub_cli} verify --contract {d.contract_id}")
+
+    sync_parts = [f"{hub_cli} board sync --module {mod} --status ACTIVE"]
+    for d in drifts:
+        sync_parts.append(f"--contract {d.contract_id}={d.current_version}")
+    for sh in cleanup_shims:
+        sync_parts.append(f"--remove-shim {sh.cr_id}")
+    if strip_commits:
+        sync_parts.append("--clear-strip-commits")
+    if msnap.blockers and not unresolved_blockers:
+        sync_parts.append("--clear-blockers")
+    closeout_cmds.append(" ".join(sync_parts))
+    closeout_cmds.append(f"{hub_cli} check --module {mod} --git-base auto")
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "project": snap.project,
+                    "module": mod,
+                    "language": chosen,
+                    "status": "PENDING",
+                    "pending_count": pending_count,
+                    "write_paths": msnap.write_paths,
+                    "default_base_branch": base_branch,
+                    "unresolved_blockers": unresolved_blockers,
+                    "checklist": checklist,
+                    "context_crs": ctx_cr_payload,
+                    "adrs": [
+                        {"id": a.id, "status": a.status, "title": a.title, "file": f"decisions/{a.file_name}"}
+                        for a in rel_adrs
+                    ],
+                    "closeout_commands": closeout_cmds,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    write_txt = ", ".join(f"`{p}`" for p in msnap.write_paths) or "(check OWNERSHIP.yaml)"
+    title_line = (
+        t["title_one"].format(mod=mod)
+        if pending_count == 1
+        else t["title_many"].format(mod=mod, n=pending_count)
+    )
+    lines: List[str] = [
+        title_line,
+        t["banner_scope"].format(write=write_txt, base=base_branch),
+        t["banner_rule"],
+        "",
+        t["sec_checklist"],
+    ]
+    for idx, item in enumerate(checklist, start=1):
+        lines.append(f"- [ ] {idx}. {item}")
+
+    lines.extend(["", t["sec_context"]])
+    max_crs = 3
+    if ctx_cr_payload:
+        for item in ctx_cr_payload[:max_crs]:
+            sha_txt = f" @ `{item['resolution_commit']}`" if item["resolution_commit"] else ""
+            lines.append(f"- `{item['id']}` [{item['status']}{sha_txt}] (`{item['file']}`): {item['title']}")
+            if item["status"] == "RESOLVED":
+                if item["note_missing"]:
+                    fallback = (
+                        t["fb_git_show"].format(sha=item["resolution_commit"])
+                        if item["resolution_commit"]
+                        else t["fb_read_file"].format(file=item["file"])
+                    )
+                    lines.append(t["note_missing"].format(fallback=fallback))
+                else:
+                    lines.append(t["note_line"].format(note=item["resolution_note"]))
+            if item["ac_is_template"]:
+                ac_fb = (
+                    t["fb_git_show_unclear"].format(sha=item["resolution_commit"])
+                    if item["resolution_commit"]
+                    else t["fb_read_file"].format(file=item["file"])
+                )
+                lines.append(t["ac_template"].format(fallback=ac_fb))
+            else:
+                lines.append(t["ac_line"].format(items="; ".join(item["ac_items"])))
+        if len(ctx_cr_payload) > max_crs:
+            lines.append(t["more_crs"].format(n=len(ctx_cr_payload) - max_crs, hub_root=snap.hub_root))
+
+    max_adrs = 3
+    if rel_adrs:
+        for adr in rel_adrs[:max_adrs]:
+            lines.append(f"- ADR: `{adr.id}` [{adr.status}] {adr.title} (`decisions/{adr.file_name}`)")
+        if len(rel_adrs) > max_adrs:
+            lines.append(t["more_adrs"].format(n=len(rel_adrs) - max_adrs, hub_root=snap.hub_root))
+
+    if unresolved_blockers:
+        lines.append(t["keep_blockers"].format(items=", ".join(f"`{b}`" for b in unresolved_blockers)))
+
+    if not ctx_cr_payload and not rel_adrs and not unresolved_blockers:
+        lines.append(t["no_notes"])
+
+    lines.extend(["", t["sec_closeout"], "```bash"])
+    if unresolved_blockers:
+        lines.append(t["omit_clear_blockers"].format(items=", ".join(unresolved_blockers)))
+    lines.extend(closeout_cmds)
+    lines.append("```")
+
+    sys.stdout.write("\n".join(line.rstrip() for line in lines) + "\n")
+    return 0
+
+
 def cmd_cr_new(args: argparse.Namespace) -> int:
     hub_dir = resolve_hub_dir(args.hub)
     ownership = load_yaml_file(hub_dir / "OWNERSHIP.yaml")
@@ -892,6 +1293,13 @@ def main() -> int:
     p_st.add_argument("--module")
     p_st.add_argument("--json", action="store_true")
 
+    p_ho = sub.add_parser("handoff", help="Generate a compact actionable handoff brief for a target module")
+    p_ho.add_argument("--hub", help="Auto-discovered if omitted")
+    p_ho.add_argument("--module", "--to", dest="module", help="Target module (defaults to git config agent.module)")
+    p_ho.add_argument("--repo", default=".")
+    p_ho.add_argument("--lang", choices=["en", "zh"], help="Output language override (defaults to OWNERSHIP.yaml)")
+    p_ho.add_argument("--json", action="store_true")
+
     p_cr = sub.add_parser("cr", help="Manage cross-module Change Requests")
     cr_sub = p_cr.add_subparsers(dest="cr_cmd", required=True)
 
@@ -1021,6 +1429,8 @@ def main() -> int:
         return cmd_doctor(args)
     if args.command == "status":
         return cmd_status(args)
+    if args.command == "handoff":
+        return cmd_handoff(args)
     if args.command == "cr":
         if args.cr_cmd == "new":
             return cmd_cr_new(args)
